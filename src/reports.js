@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+'use strict';
+(function () {
+  const { TYPES, ACTIONS, VERSION } = typeof module !== 'undefined' ? require('./core.js') : globalThis.TSRCore;
+  const palettes = {
+    standard: { Records: '#8caaff', Blocked: '#ff936f', Allowed: '#2ecfb6', Observed: '#88a7ff',
+      'Unique sources': '#bb9aff', breakdowns: ['#8caaff', '#2ecfb6', '#bb9aff'] },
+    lcars: { Records: '#ffb346', Blocked: '#ff7766', Allowed: '#9999ff', Observed: '#cc99cc',
+      'Unique sources': '#ffcc99', breakdowns: ['#cc99cc', '#ffb346', '#9999ff'] }
+  };
+  const colors = palettes.standard;
+  const sections = ['timeline', 'firewalls', 'ports', 'protocols'];
+  const date = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+
+  function ranked(map) {
+    return [...map.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
+  }
+
+  // Aggregate at the boundary. Never send event objects, profile labels, or addresses to a renderer.
+  function summarize(events) {
+    const addresses = new Set();
+    const counts = { Blocked: 0, Allowed: 0, Observed: 0 };
+    const types = new Map(), protocols = new Map(), ports = new Map();
+    const inc = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+    let first = Infinity, last = -Infinity, inferred = 0, missing = 0;
+    for (const e of events) {
+      first = Math.min(e.time, first);
+      last = Math.max(e.time, last);
+      addresses.add(e.src);
+      counts[e.action]++;
+      inc(types, TYPES[e.type]);
+      inc(protocols, e.protocol);
+      if (e.dport !== null) inc(ports, e.dport);
+      if (e.timing === 'import') missing++;
+      else if (e.timing !== 'explicit') inferred++;
+    }
+    const empty = !events.length;
+    if (empty) first = last = 0;
+    const span = last - first;
+    const step = [1000, 5000, 10000, 30000, 60000, 300000, 900000, 3600000, 21600000, 86400000]
+      .find(s => span < 60 * s) || Math.ceil(span / 59 / 86400000) * 86400000;
+    const start = Math.floor(first / step) * step;
+    const bins = Array.from({ length: empty ? 0 : Math.floor((last - start) / step) + 1 }, (_, i) =>
+      ({ time: start + i * step, Blocked: 0, Allowed: 0, Observed: 0, total: 0 }));
+    for (const e of events) {
+      const bucket = bins[Math.floor((e.time - start) / step)];
+      bucket[e.action]++;
+      bucket.total++;
+    }
+    return { total: events.length, sources: addresses.size, counts, first, last, step, bins, missing, inferred,
+      firewalls: ranked(types), protocols: ranked(protocols), ports: ranked(ports).slice(0, 10) };
+  }
+
+  function applyPalette(board, palette) {
+    if (!Object.hasOwn(palettes, palette)) throw new Error('Unknown palette.');
+    const lcars = palette === 'lcars';
+    const theme = palettes[palette];
+    if (lcars) {
+      board.title += ' · LCARS';
+      board.tags.push('LCARS');
+    }
+    const fixed = fixedColor => ({ mode: 'fixed', fixedColor });
+    const byName = (name, properties) => ({ matcher: { id: 'byName', options: name }, properties });
+    for (const p of board.panels) {
+      const { defaults, overrides } = p.fieldConfig;
+      if (p.type === 'stat') {
+        p.options.colorMode = lcars ? 'background_solid' : 'value';
+        defaults.color = fixed(theme[p.title]);
+      }
+      if (p.type === 'timeseries') {
+        for (const action of ACTIONS) {
+          overrides.push(byName(action, [{ id: 'color', value: fixed(theme[action]) }]));
+        }
+      }
+      if (p.type === 'table' || p.type === 'bargauge') {
+        const index = p.title.startsWith('Firewall') ? 0 : p.title.startsWith('Destination') ? 1 : 2;
+        const color = fixed(theme.breakdowns[index]);
+        if (p.type === 'bargauge') defaults.color = color;
+        else overrides.push(byName('Records', [{ id: 'color', value: color },
+          { id: 'custom.cellOptions', value: { type: 'color-text' } }]));
+      }
+    }
+    return board;
+  }
+
+  function dashboard(title, description, from, to) {
+    return { id: null, uid: null, title, description, tags: ['TSR', 'firewall'], timezone: 'utc',
+      schemaVersion: 39, version: 1, editable: true, refresh: '', time: { from, to },
+      templating: { list: [] }, annotations: { list: [] }, panels: [] };
+  }
+
+  function panel(board, type, title, x, y, w, h, options = {}) {
+    const p = { id: board.panels.length + 1, type, title, gridPos: { x, y, w, h }, options,
+      fieldConfig: { defaults: { decimals: 0 }, overrides: [] }, targets: [] };
+    board.panels.push(p);
+    return p;
+  }
+
+  // Grafana's built-in snapshot query takes data frames in column-major order.
+  function frame(p, names, types, rows) {
+    const ds = { type: 'grafana', uid: 'grafana' };
+    const fields = names.map((name, i) => ({ name, type: types[i], config: {} }));
+    p.datasource = ds;
+    p.targets.push({ refId: 'A', datasource: ds, queryType: 'snapshot',
+      snapshot: [{ schema: { refId: 'A', name: p.title, fields },
+        data: { values: names.map((_, i) => rows.map(row => row[i])) } }] });
+  }
+
+  function info(s, demo) {
+    return (demo ? 'Synthetic demo' : 'Local import') + ' · ' + date(s.first) + ' – ' + date(s.last) +
+      ' · ' + s.missing + ' at import time · ' + s.inferred + ' with inferred year or zone. ' +
+      'Static counts of log records. No addresses, raw text or automatic abuse submissions.';
+  }
+
+  function snapshot(s, { demo = false, include = sections, palette = 'standard' } = {}) {
+    if (!s.total) throw new Error('No matching events to export.');
+    const note = info(s, demo);
+    const board = dashboard('ThreatSignalRelay · ' + (demo ? 'Demo' : 'Firewall') + ' snapshot · ' + date(s.last),
+      note, new Date(s.bins[0].time).toISOString(), new Date(s.bins.at(-1).time + s.step).toISOString());
+    board.timepicker = { hidden: true };
+    panel(board, 'text', 'Scope', 0, 0, 24, 4, { mode: 'markdown', content: note });
+    const stats = [['Records', s.total], ...ACTIONS.map(a => [a, s.counts[a]]), ['Unique sources', s.sources]];
+    stats.forEach(([label, count], i) => {
+      const p = panel(board, 'stat', label, i * 5, 4, i === 4 ? 4 : 5, 4,
+        { graphMode: 'none', textMode: 'value', reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false } });
+      frame(p, [label], ['number'], [[count]]);
+    });
+    let y = 8;
+    if (include.includes('timeline')) {
+      const p = panel(board, 'timeseries', 'Records by action · UTC', 0, y, 24, 9,
+        { legend: { displayMode: 'list', placement: 'bottom', showLegend: true }, tooltip: { mode: 'multi' } });
+      p.fieldConfig.defaults.custom = { drawStyle: 'bars', fillOpacity: 70, stacking: { mode: 'normal', group: 'A' } };
+      frame(p, ['Time', ...ACTIONS], ['time', 'number', 'number', 'number'],
+        s.bins.map(b => [b.time, ...ACTIONS.map(a => b[a])]));
+      y += 9;
+    }
+    const tables = [['firewalls', 'Firewall type'], ['ports', 'Destination port'], ['protocols', 'Protocol']]
+      .filter(([key]) => include.includes(key));
+    tables.forEach(([key, title], i) => {
+      const w = 24 / tables.length;
+      const p = panel(board, 'table', title + (key === 'ports' ? ' · top 10' : ''), i * w, y, w, 10,
+        { showHeader: true });
+      frame(p, [title, 'Records'], ['string', 'number'], s[key].map(([label, value]) => [String(label), value]));
+    });
+    return applyPalette(board, palette);
+  }
+
+  // Live dashboards depend only on a stable, low-cardinality job label. No local UIDs.
+  function lokiDashboard(include = sections, palette = 'standard') {
+    const board = dashboard('ThreatSignalRelay · Firewall activity',
+      'Live observations from the TSR JSONL stream. Counts are log records, not attacks.', 'now-6h', 'now');
+    const ds = { type: 'loki', uid: '$' + '{DS_LOKI}' };
+    board.__inputs = [{ name: 'DS_LOKI', label: 'Loki', description: 'Select the Loki source for TSR records',
+      type: 'datasource', pluginId: 'loki', pluginName: 'Loki' }];
+    board.refresh = '1m';
+    const selector = '{job="tsr"} | json | __error__="" | schema="tsr1"';
+    function query(p, expr, legend, instant = true) {
+      p.datasource = ds;
+      p.targets = [{ refId: 'A', expr, legendFormat: legend, queryType: instant ? 'instant' : 'range', datasource: ds }];
+    }
+    ['Records', ...ACTIONS].forEach((label, i) => {
+      const filter = i ? ' | action="' + label + '"' : '';
+      query(panel(board, 'stat', label, 6 * i, 0, 6, 4, { graphMode: 'none', textMode: 'value' }),
+        'sum(count_over_time(' + selector + filter + ' [$__range])) or vector(0)', label);
+    });
+    let y = 4;
+    if (include.includes('timeline')) {
+      query(panel(board, 'timeseries', 'Records by action', 0, y, 24, 9),
+        'sum by (action) (count_over_time(' + selector + ' [$__auto]))', '{{action}}', false);
+      y += 9;
+    }
+    const dimensions = [['firewalls', 'firewall', 'Firewall type'], ['ports', 'dport', 'Destination ports'],
+      ['protocols', 'protocol', 'Protocol']].filter(([key]) => include.includes(key));
+    dimensions.forEach(([, field, title], i) => {
+      const w = 24 / dimensions.length;
+      const filter = field === 'dport' ? ' | dport!=""' : '';
+      const q = 'sum by (' + field + ') (count_over_time(' + selector + filter + ' [$__range]))';
+      query(panel(board, 'bargauge', title, w * i, y, w, 9, { orientation: 'horizontal', displayMode: 'basic' }),
+        field === 'dport' ? 'topk(10, ' + q + ')' : q, '{{' + field + '}}');
+    });
+    return applyPalette(board, palette);
+  }
+
+  // The stream is for aggregate dashboards only; it cannot establish a source or a WAN flow.
+  function record(e) {
+    const row = { schema: 'tsr1', time: new Date(e.time).toISOString(), timing: e.timing,
+      firewall: TYPES[e.type], action: e.action, protocol: e.protocol, version: e.version };
+    if (e.dport !== null) row.dport = e.dport;
+    return row;
+  }
+
+  function escape(value) {
+    return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  }
+
+  function html(s, { demo = false, include = sections, palette = 'standard' } = {}) {
+    if (!s.total) throw new Error('No matching events to export.');
+    const colors = palettes[palette];
+    if (!Object.hasOwn(palettes, palette)) throw new Error('Unknown palette.');
+    const max = Math.max(...s.bins.map(b => b.total), 1);
+    const cards = [['Records', s.total], ...ACTIONS.map(a => [a, s.counts[a]]), ['Unique sources', s.sources]];
+    const bars = s.bins.map(b => '<div title="' + date(b.time) + ' · ' + b.total + '">' +
+      ACTIONS.map(a => '<i style="height:' + (100 * b[a] / max) + '%;background:' + colors[a] + '"></i>').join('') + '</div>').join('');
+    const tables = [['firewalls', 'Firewall type'], ['ports', 'Top destination ports'], ['protocols', 'Protocol']]
+      .filter(([key]) => include.includes(key)).map(([key, title]) =>
+        '<section><h2>' + title + '</h2><table><thead><tr><th>Group</th><th>Records</th></tr></thead><tbody>' +
+        s[key].map(([k, v]) => '<tr><td>' + escape(k) + '</td><td>' + v + '</td></tr>').join('') +
+        '</tbody></table></section>').join('');
+    return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;">' +
+      '<title>TSR · Firewall report</title><style>*{box-sizing:border-box;print-color-adjust:exact}body{max-width:970px;margin:6vh auto;padding:24px;color:#162638;font:15px/1.6 system-ui}header{color:#087b6e;font-weight:700;border-bottom:3px solid;padding-bottom:10px}p,small,th{color:#526579}h1{font-size:34px;margin-bottom:0}h2{font-size:16px;margin-top:26px}main,article{display:flex;gap:14px;flex-wrap:wrap}main div{border-top:3px solid #cad7e2;background:#f2f6f9;padding:12px;flex:1}strong{display:block;font-size:26px}figure{height:140px;margin:0;display:flex;gap:2px;border-bottom:1px solid #936d62}figure div{flex:1;display:flex;flex-direction:column-reverse}section{flex:1;min-width:175px;break-inside:avoid}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:5px;border-bottom:1px solid #dfe5ec}td:last-child,th:last-child{text-align:right}footer{margin-top:30px;font-size:13px}</style>' +
+      (palette === 'lcars' ? '<style>header{background:#161421;color:#ffcc99;border-left:28px solid #ffb346;border-radius:20px 0 0 20px;padding:8px 18px}main div{border-top-width:7px;border-radius:10px 10px 2px 2px}</style>' : '') +
+      '<header>ThreatSignalRelay &nbsp; / &nbsp; ' + VERSION + '</header><h1>Firewall activity report</h1><p>' + escape(info(s, demo)) + '</p><main>' +
+      cards.map(([k, v]) => '<div style="border-color:' + (colors[k] || '#cad7e2') + '">' + k + '<strong>' + v.toLocaleString('en-US') + '</strong></div>').join('') +
+      '</main>' + (include.includes('timeline') ? '<h2>Records by action</h2><figure>' + bars + '</figure><small>' +
+        date(s.bins[0].time) + ' · ' + s.step / 1000 + ' s per bar · peak ' + max + '</small>' : '') +
+      '<article>' + tables + '</article><footer>Observe. Correlate. Report. &nbsp; / &nbsp; Counts describe firewall decisions, not verified attacks.</footer></html>';
+  }
+
+  const api = { summarize, snapshot, html, record, lokiDashboard, sections, date, colors, palettes };
+  if (typeof module !== 'undefined') module.exports = api;
+  else globalThis.TSRReports = api;
+})();

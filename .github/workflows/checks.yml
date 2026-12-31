@@ -1,0 +1,35 @@
+name: Check ThreatSignalRelay
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check source, privacy and offline behavior
+        run: |
+          for f in src/*.js bin/*.js tests/*.js tests/*.cjs; do node --check "$f"; done
+          node tests/check-project.cjs
+          node --test tests/core.test.js
+          node bin/build.js
+      - name: Prepare disposable browser tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tsr-tests" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          echo "NODE_PATH=$RUNNER_TEMP/tsr-tests/node_modules" >> "$GITHUB_ENV"
+          echo "TSR_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Exercise local imports and downloads
+        run: |
+          node tests/browser.cjs
+          node tests/browser.cjs "dist/ThreatSignalRelay-$(cat VERSION).html"
+      - name: Exercise Grafana, Alloy and Loki with synthetic data
+        run: node tests/stack.cjs

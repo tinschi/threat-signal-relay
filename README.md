@@ -2,29 +2,125 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR)** soll Netzwerkereignisse aus mehreren Quellen
-abgleichen und nachvollziehbar begründen, wann eine Abuse-Meldung
-gerechtfertigt ist.
+**ThreatSignalRelay (TSR) 0.01** is an offline firewall log viewer and report builder.
+Compare activity across firewall types, inspect individual decisions and export
+aggregate reports for Grafana. No account, installation or internet connection
+is required for the browser app.
 
 > Every report should make the internet safer. Every false report can make it worse.
 
-## Versionsverlauf
+## Open the demo
 
-Das Projekt ist in Vorbereitung. Die erste lauffähige Fassung erhält die
-Versionsnummer `0.01` und den Git-Tag `v0.01`.
+1. Download and extract the source archive, then open [index.html](index.html)
+   in a modern browser. Keep the `src` folder next to it. A standalone HTML build
+   also works without the source tree.
+2. Explore **Overview** and **Events**. The demo passes 2,037 synthetic records
+   through the same parsers used for local imports.
+3. In **Settings**, edit a firewall profile or create one for each log source.
+   Pick the firewall type and the UTC offset for timestamps without a zone.
+   Choose **Save profiles**.
+4. Choose **Import logs**. Select the matching profile, then open a UTF-8 log
+   file or paste one record per line. **Use sample** lets you try a profile
+   before loading local data.
+5. In **Reports**, pick an output, choose **Standard** or **LCARS**, select
+   the sections you want and download the file. See the [Grafana guide](docs/grafana.md).
 
-Jede abgeschlossene Korrektur oder Erweiterung erhält einen eigenen Commit.
-Das [Änderungsprotokoll](CHANGELOG.md) fasst die Änderungen je Version zusammen.
-Bis zur nächsten Version stehen neue Einträge unter „In Vorbereitung“.
+The first successful local import replaces the demo. Later imports append to
+the same session, so you can compare different firewalls. Invalid imports leave
+existing events intact. Open the data badge at the top right to clear the
+session or reload the demo. Editing a profile never changes existing records.
 
-## Danksagung
+## Supported inputs
 
-Ohne die Hilfe von **ChatGPT 6.2 Sol** und **Codex 6.3 Astra** hätte ich
-ThreatSignalRelay nicht realisieren können.
+| Profile | CLI key | Expected input |
+| --- | --- | --- |
+| pfSense | `pfsense` | [Raw filterlog CSV](https://docs.netgate.com/pfsense/en/latest/monitoring/logs/raw-filter-format.html), including common syslog wrappers |
+| OPNsense | `opnsense` | [Packet filter CSV](https://github.com/opnsense/ports/blob/master/opnsense/filterlog/files/description.txt) or filterlog syslog messages |
+| FortiGate | `fortigate` | [FortiOS key-value traffic logs](https://docs.fortinet.com/document/fortigate/7.6.5/administration-guide/363127/local-in-policy), including `type="traffic"` and `srcintf` |
+| Linux UFW | `ufw` | Kernel logs with UFW markers such as `[UFW BLOCK]` or `[UFW ALLOW]` |
 
-## Lizenz
+IPv4 and IPv6 records are supported. Each input must use one format. TSR reads
+log text, without logging in to devices, listening on a syslog port or importing
+firewall configuration backups. An existing collector can pipe continuously
+to the optional CLI.
 
-Für den eigenen Quellcode dieses Projekts gilt ausschließlich Version 3 der
-[GNU Affero General Public License](LICENSE) (`AGPL-3.0-only`).
+- Up to 5 MiB per browser import, 8,192 characters per line and 50,000 records
+  per session. A line with missing TCP or UDP ports is rejected.
+- Counts represent log records. Repeated lines count again. A port label is a
+  conventional service name, never proof of application traffic.
+- **Observed** means the log provides no clear allow or block decision, for
+  example a UFW audit or a FortiGate session close.
+- Time filters end at the most recent event in the selected profile. Times
+  are displayed in UTC. An asterisk marks a supplied offset, an inferred
+  year or import time. For yearless syslog, TSR uses the file modification
+  date or the current time as a reference, allowing one day of clock skew.
+  Prefer explicit UTC timestamps for historical data and daylight-saving transitions.
+- Parsing is tested against synthetic fixtures. Firmware variants and truncated
+  syslog messages may require changes. Check the rejected-line counts.
 
-Für Komponenten von Drittanbietern gelten deren jeweilige Lizenzen.
+## Privacy and evidence
+
+**No active abuse reporting is implemented in 0.01.** A firewall decision alone
+cannot identify a verified attack. TSR does not treat an interface name as WAN
+proof. It makes no reputation lookups and never sends logs to AbuseIPDB or DShield.
+Honeypot ingestion is outside this version.
+
+The browser holds event rows in memory and masks imported IPs by default.
+Masking is a display option. Saved profiles use browser local storage where
+available. Choose neutral profile names. Clear the session after use and
+remove saved profiles through browser site settings if needed.
+Downloads persist wherever you save them. Static reports include counts,
+ports and UTC times, which can still disclose activity patterns. Review them
+before sharing. The optional JSONL stream includes one record per observation
+and requires its own access controls and retention policy.
+
+## Optional command line
+
+Use Node.js 22 or newer. The app and CLI have no third-party runtime dependencies.
+The following commands use a POSIX shell and write files outside the source tree.
+
+```sh
+node bin/tsr.js --demo --palette lcars > ../demo-dashboard.json
+node bin/tsr.js --firewall pfsense --input ../firewall.log --format html > ../report.html
+node bin/tsr.js --firewall ufw --format jsonl < ../ufw.log > ../events.jsonl
+node bin/tsr.js --format loki --palette lcars > ../loki-dashboard.json
+node bin/tsr.js --help
+```
+
+PowerShell users can write UTF-8 explicitly with `node bin/tsr.js --demo | Set-Content -Encoding utf8 ../demo-dashboard.json`.
+The CLI reads UTF-8 stdin by default. Diagnostics go to stderr. Check the exit
+code before using an output file. Use `--offset=-05:00` for a negative offset.
+
+## Development
+
+```sh
+node --test tests/core.test.js
+node tests/check-project.cjs
+node bin/build.js
+```
+
+The build places a portable HTML file and the license in `dist/`. The optional
+browser and integration checks use Playwright with Chromium. The stack check
+also requires Docker on Linux. See the [test workflow](.github/workflows/checks.yml).
+
+The browser and CLI share [input adapters](src/core.js) and
+[report generators](src/reports.js). Each adapter emits a normalized observation.
+Keep future authentication evidence separate from firewall observations and
+correlate it explicitly before considering an external report.
+
+When contributing, include synthetic fixtures, update the [changelog](CHANGELOG.md)
+and keep the interface, documentation and commit messages in English.
+Avoid production logs, private addresses, configuration exports and credentials.
+Each finished change gets a separate commit. To roll back the standalone app,
+open the previous release in a clean browser profile.
+
+## Acknowledgments
+
+I could not have built ThreatSignalRelay without the help of **ChatGPT 6.2 Sol**
+and **Codex 6.3 Astra**.
+
+## License
+
+The project's original source code is licensed under the
+[GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
+Third-party tools retain their respective licenses.

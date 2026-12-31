@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Overview · ThreatSignalRelay</title>
+  <link rel="icon" href="src/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="src/ui.css">
+  <script defer src="src/core.js"></script>
+  <script defer src="src/demo.js"></script>
+  <script defer src="src/reports.js"></script>
+  <script defer src="src/app.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap bar">
+      <a class="brand" href="#overview"><img src="src/mark.svg" alt="" width="34" height="34">
+        <span>ThreatSignal<span>Relay</span></span><small id="version"></small>
+      </a>
+      <nav aria-label="Workspace">
+        <a href="#overview" data-icon="overview">Overview</a>
+        <a href="#events" data-icon="list">Events</a>
+        <a href="#reports" data-icon="report">Reports</a>
+        <a href="#settings" data-icon="settings">Settings</a>
+      </nav>
+      <div class="status">
+        <span data-icon="shield" class="local">Local only</span>
+        <button id="data-menu" class="badge" title="Manage the current dataset"></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Enable JavaScript to process logs locally in this browser.</noscript>
+    <div class="heading">
+      <div><h1 id="page-title">Firewall overview</h1><p id="subtitle"></p></div>
+      <div id="filters" class="tools">
+        <label class="picker"><span data-icon="layers"></span><select id="firewall" aria-label="Filter by firewall"></select></label>
+        <label class="picker"><span data-icon="clock"></span><select id="period" aria-label="Time range relative to newest event">
+          <option value="0">Full range</option><option value="15">Last 15 min</option>
+          <option value="60">Last hour</option><option value="1440">Last 24 hours</option>
+          <option value="10080">Last 7 days</option>
+        </select></label>
+        <button id="import" class="primary" data-icon="upload">Import logs</button>
+      </div>
+    </div>
+    <div id="flash" role="status" hidden></div>
+
+    <section id="overview" aria-label="Firewall overview">
+      <div class="metrics" id="metrics"></div>
+      <div class="charts">
+        <article class="card">
+          <div class="panel-title"><h2>Event activity</h2><div id="legend" class="legend"></div></div>
+          <div class="plot" id="chart"></div>
+          <div id="tip" role="tooltip" hidden></div>
+        </article>
+        <article class="card">
+          <div class="panel-title"><h2>Top destination ports</h2><span class="muted" id="port-count"></span></div>
+          <div id="ports"></div>
+        </article>
+      </div>
+    </section>
+
+    <article id="event-card" class="card">
+      <div class="panel-title">
+        <h2 id="table-title">Recent events</h2>
+        <div class="table-actions">
+          <button class="link" id="mask"></button>
+          <a class="link" href="#events" id="view-all" data-icon="arrow">View all events</a>
+        </div>
+      </div>
+      <div id="event-controls" class="tools" hidden>
+        <label class="search"><span data-icon="search"></span><input type="search" id="search" aria-label="Search events" placeholder="Search address, interface or port"></label>
+        <select id="decision" aria-label="Filter by action"><option value="">All actions</option>
+          <option>Blocked</option><option>Allowed</option><option>Observed</option>
+        </select>
+        <select id="protocol" aria-label="Filter by protocol"><option value="">All protocols</option></select>
+        <button class="quiet" id="reset">Reset</button>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Time (UTC)</th><th>Firewall</th><th>Action</th><th>Protocol</th>
+            <th>Source</th><th>Destination</th><th>Dest. port</th><th>Interface</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="no-results" hidden>No matching records. Try another filter or import a log.</div>
+      <div id="paging" hidden><span id="results"></span><button id="prev" class="quiet">Previous</button><button id="next" class="quiet">Next</button></div>
+    </article>
+
+    <section id="reports" class="two-col" hidden aria-label="Report builder">
+      <article class="card pad">
+        <h2>Report format</h2>
+        <fieldset id="formats">
+          <legend class="sr">Select report format</legend>
+          <label class="choice"><input type="radio" name="format" value="snapshot" checked>
+            <span><b>Grafana snapshot</b><small>Import the selected data as a dashboard with embedded charts. No data source setup.</small></span></label>
+          <label class="choice"><input type="radio" name="format" value="html">
+            <span><b>Printable report</b><small>Open a standalone HTML file in your browser and print or save as PDF.</small></span></label>
+          <label class="choice"><input type="radio" name="format" value="loki">
+            <span><b>Grafana with Loki</b><small>Generate live queries for a separate, normalized TSR stream. No local events included.</small></span></label>
+        </fieldset>
+        <h2>Color scheme</h2>
+        <fieldset id="palettes" class="palettes">
+          <legend class="sr">Select report colors</legend>
+          <label><input type="radio" name="palette" value="standard" checked>Standard</label>
+          <label><input type="radio" name="palette" value="lcars">LCARS</label>
+        </fieldset>
+        <div id="palette-preview" aria-label="Report color preview"></div>
+        <p id="palette-note"></p>
+        <h2>Include in report</h2>
+        <fieldset id="sections" class="checks"><legend class="sr">Optional report sections</legend>
+          <label><input checked type="checkbox" value="timeline"> Event activity</label>
+          <label><input checked type="checkbox" value="ports"> Destination ports</label>
+          <label><input checked type="checkbox" value="firewalls"> Firewall types</label>
+          <label><input checked type="checkbox" value="protocols"> Protocols</label>
+        </fieldset>
+      </article>
+      <article class="card pad">
+        <h2 id="report-title">Snapshot summary</h2>
+        <div id="report-preview"></div>
+        <div class="help" id="report-help"></div>
+        <button id="download" class="primary" data-icon="download">Download dashboard</button>
+      </article>
+    </section>
+
+    <section id="settings" hidden aria-label="Settings">
+      <article class="card">
+        <div class="panel-title"><h2>Firewall profiles</h2><button class="quiet" id="add-profile" data-icon="plus">Add profile</button></div>
+        <p class="intro">Choose the format and time zone for each input. Profile changes apply to future imports only.</p>
+        <div id="profiles"></div>
+        <div class="save"><button class="primary" id="save">Save profiles</button>
+          <button class="quiet" id="discard">Discard changes</button><span id="saved" role="status"></span>
+        </div>
+      </article>
+      <div class="two-col">
+        <article class="card pad"><h2>Data handling</h2>
+          <p>Only saved profile settings persist in this browser. Use neutral names. Imported records stay in memory until you clear them or reload the page.</p>
+          <p>For times without a zone, enter the firewall’s offset as ±HH:MM. Yearless records use the file date or import time to infer the year. Missing timestamps use import time.</p>
+          <button class="quiet" id="manage-data" data-icon="layers">Manage data</button>
+        </article>
+        <article class="card pad"><h2>Reporting is off</h2>
+          <p>Firewall logs are observations. They cannot establish a verified attack on their own. This version never submits abuse reports or connects to a firewall.</p>
+          <p>Reports include aggregate counts only. No raw lines, IP addresses, profile names or credentials are exported.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><span>Observe. Correlate. Report.</span><span data-icon="lock">External reporting off</span></footer>
+
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <div class="dialog-heading"><h2 id="import-title">Import firewall logs</h2><button class="icon" aria-label="Close import" data-close data-icon="close"></button></div>
+    <p id="import-note"></p>
+    <div class="source-row"><label class="field">Firewall profile<select id="source"></select></label><a href="#settings" id="edit-settings" class="link">Edit profiles</a></div>
+    <p id="source-hint" class="hint"></p>
+    <label class="file" id="drop"><span data-icon="upload" id="file-name">Choose a log file or drop it here</span>
+      <small>UTF-8 · up to 5 MiB and 50,000 records</small>
+      <input type="file" id="file" aria-label="Choose a log file">
+    </label>
+    <div class="split"><label for="paste">Or paste log lines</label><button class="link" id="sample">Use sample</button></div>
+    <textarea id="paste" spellcheck="false" autocomplete="off" placeholder="One firewall record per line"></textarea>
+    <div id="import-result" role="status"></div>
+    <div class="dialog-end"><button class="quiet" data-close>Cancel</button><button class="primary" id="apply-import">Import records</button></div>
+  </dialog>
+  <dialog id="data-dialog" aria-labelledby="data-title">
+    <div class="dialog-heading"><h2 id="data-title">Session data</h2><button class="icon" data-icon="close" aria-label="Close data options" data-close></button></div>
+    <p id="session-stats"></p><p>Both options replace this session. Saved firewall profiles are kept. Reloading always restores the synthetic demo.</p>
+    <div class="dialog-end"><button class="quiet" id="clear-data">Clear events</button><button class="primary" id="demo-data">Load demo</button></div>
+  </dialog>
+</body>
+</html>
