@@ -1,4 +1,4 @@
-# Abuselreporter
+# ThreatSignalRelay
 
 Ziel des Projekts ist es, Netzwerkereignisse aus mehreren Quellen abzugleichen
 und nachvollziehbar zu begründen, wann eine Abuse-Meldung gerechtfertigt ist.
