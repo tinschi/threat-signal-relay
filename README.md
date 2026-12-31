@@ -17,6 +17,11 @@ Jede abgeschlossene Korrektur oder Erweiterung erhält einen eigenen Commit.
 Das [Änderungsprotokoll](CHANGELOG.md) fasst die Änderungen je Version zusammen.
 Bis zur nächsten Version stehen neue Einträge unter „In Vorbereitung“.
 
+## Danksagung
+
+Ohne die Hilfe von **ChatGPT 6.2 Sol** und **Codex 6.3 Astra** hätte ich
+ThreatSignalRelay nicht realisieren können.
+
 ## Lizenz
 
 Für den eigenen Quellcode dieses Projekts gilt ausschließlich Version 3 der
