@@ -1,7 +1,12 @@
 # ThreatSignalRelay
 
-Ziel des Projekts ist es, Netzwerkereignisse aus mehreren Quellen abzugleichen
-und nachvollziehbar zu begründen, wann eine Abuse-Meldung gerechtfertigt ist.
+*Observe. Correlate. Report.*
+
+**ThreatSignalRelay (TSR)** soll Netzwerkereignisse aus mehreren Quellen
+abgleichen und nachvollziehbar begründen, wann eine Abuse-Meldung
+gerechtfertigt ist.
+
+> Every report should make the internet safer. Every false report can make it worse.
 
 ## Versionsverlauf
 
