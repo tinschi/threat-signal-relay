@@ -112,6 +112,7 @@
     $('dynamic-info').hidden = !$('dynamic').checked;
     $('zeek-fields').hidden = !$('zeek').checked;
     $('auth-fields').hidden = !$('cowrie').checked;
+    $('single-port').hidden = $('scan_ports').valueAsNumber !== 1;
   }
 
   function show(step) {

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic evidence only. Tests have no live service credentials or real HTTP transport."""
-from dataclasses import replace
+from dataclasses import asdict, replace
 import io
 import json
 from pathlib import Path
@@ -10,19 +10,21 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs
 
-from reporter.config import Settings, ip
+from reporter.config import Settings, ip, load
 from reporter.delivery import ABUSE, DSHIELD, check_queue, eligible, ledger, process, totals
 from reporter.inputs import receive
 from reporter.policy import APPROVED, DAY, ESCALATE, SECOND, WINDOW, review
 from reporter.server import evaluate
-from reporter.setup import wizard, change
+from reporter.setup import SetupError, change, grant, main, store, wizard
 
 T = 1800000000 * SECOND
 SRC, DST, OTHER = "3000::1", "3000::2", "3000::3"
 BASE = Settings(firewall_host="edge", wan_interface="outside", wan_addresses=(DST,),
                 zeek_host="probe", zeek_interface="external", zeek_node="capture")
 AUTH = replace(BASE, auth_host="decoy", decoy_ports=(22, 23))
-LIVE = replace(BASE, abuseipdb="report", dshield="report")
+# The original one-port fixtures exercise the operator override and existing installations.
+SINGLE = replace(BASE, scan_ports=1)
+LIVE = replace(SINGLE, abuseipdb="report", dshield="report")
 KEYS = {"abuseipdb": {"key": "mock-only"}, "dshield": {"key": "mock-only", "user": "1"}}
 
 
@@ -56,7 +58,12 @@ def observations():
     return dict(flow=[flow()], alert=[alert()], packet=[packet()])
 
 
-def evidence(cfg=BASE, when=T + 310 * SECOND, **kwargs):
+def scan_pair(start=T):
+    return dict(flow=[flow(start), flow(start + SECOND, dport=23, uid="second")],
+                alert=[alert(start), alert(start + SECOND, port=23)], packet=[packet(start)])
+
+
+def evidence(cfg=SINGLE, when=T + 310 * SECOND, **kwargs):
     return review(cfg, observations() | kwargs, when)
 
 
@@ -71,7 +78,8 @@ class Rules(unittest.TestCase):
     def test_setup_defaults_and_exclusions(self):
         self.assertEqual((BASE.abuseipdb, BASE.dshield, BASE.decoy_ports), ("preview", "preview", ()))
         for fields in [dict(wan_addresses=("3000::/64",)), dict(wan_addresses=("192.0.2.1",)),
-                       dict(auth_host="decoy"), dict(scan_ports=0), dict(daily_limit=1001), dict(dshield="live"),
+                       dict(auth_host="decoy"), dict(scan_ports=0), dict(scan_ports=True), dict(scan_ports=65536),
+                       dict(daily_limit=1001), dict(dshield="live"),
                        dict(firewall_host=""), dict(zeek_host=""), dict(exclusions=("broken",))]:
             with self.assertRaises(ValueError):
                 replace(BASE, **fields)
@@ -79,13 +87,13 @@ class Rules(unittest.TestCase):
                       "ff00::1", "::1", "fe80::1", "fc00::1", "3fff::2"):
             with self.assertRaises(ValueError):
                 ip(value)
-        for cfg in [replace(BASE, exclusions=(SRC,)), replace(BASE, wan_addresses=(SRC, DST)),
-                    replace(BASE, wan_addresses=(OTHER,))]:
+        for cfg in [replace(SINGLE, exclusions=(SRC,)), replace(SINGLE, wan_addresses=(SRC, DST)),
+                    replace(SINGLE, wan_addresses=(OTHER,))]:
             result = evidence(cfg)
             self.assertFalse(result.packets or result.candidates)
 
     def test_wan_requires_bracketing_and_freshness(self):
-        cfg = replace(BASE, wan_addresses=())
+        cfg = replace(SINGLE, wan_addresses=())
         wan = "WAN_TARGETS_V1 " + DST
         a, b, last = (T - SECOND, wan), (T + SECOND, wan), (T + 300 * SECOND, wan)
         r = evidence(cfg, wan=[a, b, last])
@@ -112,7 +120,26 @@ class Rules(unittest.TestCase):
         self.assertFalse(evidence(when=T + 299 * SECOND).candidates)
         self.assertEqual(evidence(when=T + 300 * SECOND).candidates[0].rank, 1)
         self.assertFalse(evidence(when=T + WINDOW + SECOND).candidates)
-        self.assertFalse(evidence(replace(BASE, scan_ports=2)).candidates)
+
+    def test_default_counts_distinct_verified_ports_per_source_and_target(self):
+        self.assertEqual(BASE.scan_ports, 2)
+        repeat = evidence(BASE, alert=[alert(), alert(T + SECOND, sid=101)])
+        self.assertFalse(repeat.candidates)
+        self.assertEqual(repeat.reasons["Below distinct port threshold"], 1)
+        self.assertEqual(len(repeat.packets), 1)
+        self.assertFalse(evidence(BASE, alert=scan_pair()["alert"]).candidates)
+        self.assertFalse(evidence(BASE, when=T + 299 * SECOND, **scan_pair()).candidates)
+        pair = evidence(BASE, when=T + 300 * SECOND, **scan_pair()).candidates
+        self.assertEqual([(c.rank, c.ports) for c in pair], [(1, (22, 23))])
+        self.assertFalse(evidence(replace(BASE, scan_ports=3), **scan_pair()).candidates)
+        for key, original in (("id.orig_h", SRC), ("id.resp_h", DST)):
+            different = scan_pair()
+            different["flow"][1] = flow(T + SECOND, dport=23, uid="other", **{key: OTHER})
+            at, text = different["alert"][1]
+            different["alert"][1] = at, text.replace(original, OTHER)
+            cfg = replace(BASE, wan_addresses=(DST, OTHER)) if original == DST else BASE
+            self.assertEqual(evidence(cfg, **different).reasons["Below distinct port threshold"], 2)
+        self.assertEqual(len(evidence(SINGLE).candidates), 1)
 
     def test_sans_only_inbound_wan_syn_or_eligible_udp(self):
         for altered in [packet(flags="RA"), packet(flags="SA"), packet(proto="udp", sport=53),
@@ -141,8 +168,19 @@ class Rules(unittest.TestCase):
         self.assertFalse(evidence(AUTH, auth=[pulse(T)]).candidates)
         beat = pulse(T + 300 * SECOND)
         self.assertFalse(evidence(AUTH, auth=[beat, pulse(beat[0], False)]).candidates)
-        self.assertEqual(evidence(AUTH, auth=[beat]).candidates[0].rank, 1)
+        self.assertFalse(evidence(AUTH, auth=[beat]).candidates)
+        single = replace(AUTH, scan_ports=1)
+        self.assertFalse(evidence(single, auth=[pulse(T)]).candidates)
+        self.assertEqual(evidence(single, auth=[beat]).candidates[0].rank, 1)
+        self.assertEqual(evidence(AUTH, auth=[beat], **scan_pair()).candidates[0].rank, 1)
+        self.assertFalse(evidence(AUTH, auth=[beat], alert=[], flow=[flow(), flow(dport=23, uid="other",
+                                  start=T + 121 * SECOND)]).candidates)
+        self.assertFalse(evidence(AUTH, auth=[beat], flow=[flow(dport=80), flow(uid="decoy")],
+                                  alert=[alert(port=80)]).candidates)
         failures = [failed(i) for i in (2, 3, 4)]
+        for cfg in (single, AUTH):
+            stronger = evidence(cfg, when=T + 120 * SECOND, auth=failures, **scan_pair())
+            self.assertEqual([c.rank for c in stronger.candidates], [2])
         c = evidence(AUTH, when=T + 120 * SECOND, auth=failures + failures).candidates
         self.assertEqual(len(c), 1)
         self.assertEqual((c[0].rank, c[0].hits, c[0].categories), (2, 3, (18, 22)))
@@ -177,12 +215,13 @@ class Dispatch(unittest.TestCase):
         self.temp.cleanup()
 
     def test_preview_off_and_start_boundary(self):
-        for cfg in (BASE, replace(BASE, dshield="off", abuseipdb="off"), LIVE):
+        for cfg in (SINGLE, replace(BASE, dshield="off", abuseipdb="off"), LIVE):
             with patch("reporter.server.request", side_effect=AssertionError) as send:
                 result = evaluate(self.db, cfg, self.now, self.now if cfg == LIVE else 0, observations(), {}, send)
                 send.assert_not_called()
-                self.assertEqual(result["abuse_ready"], int(cfg == BASE))
-                self.assertEqual(result["dshield_ready"], int(cfg == BASE))
+                self.assertEqual(result["abuse_ready"], int(cfg == SINGLE))
+                self.assertEqual(result["dshield_ready"], int(cfg == SINGLE))
+                self.assertEqual(result["scan_ports"], cfg.scan_ports)
                 self.assertNotIn(SRC, json.dumps(result))
         self.assertEqual(sum(totals(self.db, self.now).values()), 0)
 
@@ -304,20 +343,88 @@ class DataSources(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             receive(cfg, T + SECOND, get=lambda *_: (_ for _ in ()).throw(TimeoutError()))
 
-    def test_setup_preview_and_separate_explicit_confirmation(self):
-        with tempfile.TemporaryDirectory() as root, patch("reporter.setup.STATE", Path(root)), \
-                patch("reporter.config.STATE", Path(root)), patch("builtins.print"):
-            from reporter.config import load
-            answers = ["n", "", "edge", "outside", "", DST, "", "n", "y"]
-            with patch("builtins.input", side_effect=answers):
-                wizard()
-            self.assertEqual(load().dshield, "preview")
-            with self.assertRaises(ValueError):
+
+class Terminal(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for module in ("reporter.config", "reporter.setup"):
+            p = patch(module + ".STATE", self.root)
+            p.start()
+            self.addCleanup(p.stop)
+        self.output = io.StringIO()
+        output = patch("sys.stdout", self.output)
+        output.start()
+        self.addCleanup(output.stop)
+
+    def test_missing_zeek_and_dshield_enable_only_asks_for_credentials(self):
+        answers = ["n", "", "edge", "outside", "", DST, "", "n", "y"]
+        with patch("builtins.input", side_effect=answers):
+            wizard()
+        self.assertEqual(load().scan_ports, 2)
+        with patch("reporter.setup.getpass", side_effect=AssertionError):
+            with self.assertRaisesRegex(SetupError, "Zeek is not configured"):
                 change("abuseipdb", "report")
-            with patch("builtins.input", side_effect=["y", "1", "ENABLE DSHIELD"]), \
-                    patch("reporter.setup.getpass", return_value="example-only"):
+        with patch("builtins.input", side_effect=["1"]) as ask, \
+                patch("reporter.setup.getpass", return_value="example-only") as secret:
+            change("dshield", "report")
+        self.assertEqual(ask.call_count, 1)
+        self.assertIn("numeric user ID", ask.call_args.args[0])
+        secret.assert_called_once()
+        self.assertEqual((load().abuseipdb, load().dshield), ("preview", "report"))
+        self.assertNotIn("example-only", (self.root / "settings.json").read_text() + self.output.getvalue())
+        change("dshield", "preview")
+        self.assertFalse((self.root / "dshield.key").exists())
+
+    def test_enable_abuseipdb_needs_only_a_hidden_key_and_still_requires_preview(self):
+        store("settings.json", asdict(replace(BASE, dshield="off")))
+        with patch("builtins.input", side_effect=AssertionError), patch("reporter.setup.getpass", return_value="fake-only") as secret:
+            with self.assertRaisesRegex(SetupError, "setup preview dshield"):
                 change("dshield", "report")
-            self.assertEqual((load().abuseipdb, load().dshield), ("preview", "report"))
-            self.assertNotIn("example-only", (Path(root) / "settings.json").read_text())
-            change("dshield", "preview")
-            self.assertFalse((Path(root) / "dshield.key").exists())
+            change("abuseipdb", "report")
+            with self.assertRaisesRegex(SetupError, "already enabled"):
+                change("abuseipdb", "report")
+            secret.assert_called_once()
+        self.assertEqual((load().abuseipdb, load().dshield), ("report", "off"))
+        self.assertNotIn("fake-only", self.output.getvalue())
+
+    def test_non_interactive_enable_and_cancel_leave_settings_untouched(self):
+        store("settings.json", asdict(BASE))
+        with patch("reporter.setup.os.umask"), patch("reporter.setup.sys.stdin.isatty", return_value=False):
+            with self.assertRaisesRegex(SetupError, "interactive terminal"):
+                main(["enable", "abuseipdb"])
+        with patch("reporter.setup.getpass", side_effect=["short", KeyboardInterrupt]):
+            with self.assertRaises(KeyboardInterrupt):
+                change("abuseipdb", "report")
+        self.assertEqual(load(), BASE)
+        self.assertFalse(list(self.root.glob("*.key")))
+        self.assertNotIn("short", self.output.getvalue())
+
+    def test_guided_setup_retries_only_the_invalid_field(self):
+        answers = ["y", "file:///tmp", "http://loki:3100", "", "bad host", "edge", "outside", "",
+                   "192.0.2.1", DST, "192.0.2.2/24", "192.0.2.0/24", "y", "probe", "capture", "external",
+                   "y", "decoy", "22,22", "80", "22", "0", "65536", "1", "y"]
+        with patch("builtins.input", side_effect=answers) as prompts:
+            wizard()
+        self.assertEqual(prompts.call_count, len(answers))
+        self.assertEqual(load(), replace(SINGLE, source="loki", loki="http://loki:3100", exclusions=("192.0.2.0/24",),
+                                         auth_host="decoy", decoy_ports=(22,)))
+        self.assertIn("single verified scan", self.output.getvalue())
+        with patch("builtins.input", side_effect=["not a url", "-"]) as prompts:
+            grant()
+        self.assertEqual(prompts.call_count, 2)
+
+    def test_setup_preserves_off_and_saved_threshold_and_resets_live_only_on_save(self):
+        for provider in ("abuseipdb", "dshield"):
+            old = replace(LIVE, **{provider: "off"})
+            store("settings.json", asdict(old))
+            store("dshield.key", {"key": "mock-only"})
+            with patch("builtins.input", side_effect=[""] * 13 + ["n"]):
+                wizard(old)
+            self.assertEqual(load(), old)
+            self.assertTrue((self.root / "dshield.key").exists())
+            with patch("builtins.input", side_effect=[""] * 14):
+                wizard(old)
+            self.assertEqual(load(), replace(SINGLE, **{provider: "off"}))
+            self.assertFalse((self.root / "dshield.key").exists())

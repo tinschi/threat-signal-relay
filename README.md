@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.04** is a self-hosted reporter for **AbuseIPDB** and
+**ThreatSignalRelay (TSR) 0.05** is a self-hosted reporter for **AbuseIPDB** and
 **SANS DShield**. Review evidence, see why a submission is held and enable
 each destination separately. Both start in **preview**. No API keys are needed
 to get started. Grafana and GeoLite2 are optional.
@@ -40,9 +40,16 @@ qualify for DShield. It cannot provide the completed handshake TSR requires
 for AbuseIPDB. An isolated decoy can supply additional evidence. No honeypot
 is installed by this project. The optional sanitized Cowrie input is off by default.
 
+New setups require **two distinct destination ports** for a scan from one
+source to one WAN target. Repeated hits on the same port count once. Change
+the minimum under **Evidence** or in terminal setup. Existing values are
+preserved. See [decision rules](docs/reporter.md#decision-rules) for details.
+
 **Before enabling delivery**, read the [reporter guide](docs/reporter.md),
 validate your labels, timestamps, WAN ownership and exclusions, and inspect
-both previews. This is an early release with synthetic integration tests.
+both previews. The terminal enable command activates the selected destination
+as soon as you supply credentials. There is no further confirmation prompt.
+This is an early release with synthetic integration tests.
 No live provider submission is part of the test suite.
 
 ## Open the offline workspace

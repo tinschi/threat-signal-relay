@@ -12,7 +12,7 @@
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.04</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.05</small></a>
       <nav aria-label="Workspace">
         <a href="/" aria-current="page">Reporter</a><a href="/tools/#overview">Tactical overview</a>
         <a href="/tools/#reports">Grafana exports</a><a href="/setup/" id="guide">Setup</a>
@@ -76,7 +76,7 @@
         <li><b>Check your sources</b><p>Run this command in the project directory and open the temporary link. Choose a trusted feed, verify the labels and review evidence before saving. For terminal-only setup omit the last word.</p>
           <code>docker compose run --rm setup web</code></li>
         <li><b>Review the preview</b><p>Verify WAN ownership, interfaces, timestamps, authorized scanners and your other addresses. AbuseIPDB needs Zeek. The sanitized Cowrie feed is optional. Demo events and browser imports never enter the reporter.</p></li>
-        <li><b>Enable one destination at a time</b><p>Only after review, enter a key in the terminal and confirm the destination. Each command enables real submissions. To stop one destination, replace <em>enable</em> with <em>preview</em>.</p>
+        <li><b>Enable one destination at a time</b><p>Run only the command you intend to use. Entering credentials enables real submissions on the next poll without another prompt. To stop one destination, replace <em>enable</em> with <em>preview</em>.</p>
           <code>docker compose run --rm setup enable abuseipdb</code>
           <code>docker compose run --rm setup enable dshield</code></li>
       </ol>

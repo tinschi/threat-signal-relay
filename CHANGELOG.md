@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.05 — 2027-01-01
+
+### Changed
+
+- Require two distinct destination ports by default for scans and decoy probes. Preserve saved values, including one. Show the minimum in both setup paths and the reporter console.
+- Enable a single destination from preview with its explicit terminal command and credentials. There is no additional confirmation prompt.
+- Retry invalid terminal answers in place, keep disabled destinations off and explain missing Zeek configuration before requesting a key.
+
+### Fixed
+
+- Require a single loopback Host header for console pages, status, health and setup.
+- Explain record, UTF-8 byte and time limits. Discard incomplete input windows and stop starting new Loki queries once the poll budget expires.
+
 ## 0.04 — 2027-01-01
 
 ### Added

@@ -10,7 +10,8 @@ import time
 
 from .config import STATE, PROVIDERS, decode, load, require
 from .delivery import check_queue, ledger, process, totals, utc, paused
-from .inputs import receive, request
+from .diagnostics import failure
+from .inputs import FeedError, receive, request
 from .policy import review, SECOND
 from .setup import credentials
 from .wizard import Problem, Wizard
@@ -24,13 +25,15 @@ for filename in ("app.js", "core.js", "demo.js", "geo.js", "map.js", "reports.js
 MIME = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
 status = {"state": "starting"}
 wizard = Wizard()
+POLL_BUDGET = 60
+SLOW_INPUT = "Input exceeded 60 seconds. Check collector load, Loki query latency and duplicate feeds."
 
 
 def evaluate(db, cfg, now, since, streams, keys, send=request):
     result = review(cfg, streams, now, since)
     abuse, packets = process(db, cfg, result, now, keys, send)
     return dict(state="running", abuseipdb=cfg.abuseipdb, dshield=cfg.dshield, source=cfg.source,
-                wan_ready=result.fresh, dynamic=not cfg.wan_addresses, zeek=bool(cfg.zeek_host),
+                wan_ready=result.fresh, dynamic=not cfg.wan_addresses, zeek=bool(cfg.zeek_host), scan_ports=cfg.scan_ports,
                 auth_enabled=bool(cfg.auth_host), auth_ready=result.auth_ready,
                 abuse_ready=len(abuse), dshield_ready=packets,
                 abuse_paused=paused(db, "abuseipdb", now), dshield_paused=paused(db, "dshield", now),
@@ -39,39 +42,75 @@ def evaluate(db, cfg, now, since, streams, keys, send=request):
                           for c in abuse[:5]])
 
 
+def read_window(cfg, now, deadline):
+    """A slow backend must not keep starting new pages after the poll budget expires."""
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise FeedError(SLOW_INPUT)
+        return left
+
+    def get(req, limit):
+        return request(req, limit, timeout=min(20, remaining()))
+
+    try:
+        streams = receive(cfg, now, get=get, observe=lambda *_: remaining())
+        remaining()
+        return streams
+    except Exception as error:
+        if time.monotonic() >= deadline:
+            raise FeedError(SLOW_INPUT) from None
+        raise FeedError(failure(error, cfg.source)) from None
+
+
 def poll():
     global status
     previous, db, since = None, None, 0
     while True:
         now = time.time_ns()
+        deadline = time.monotonic() + POLL_BUDGET
         snapshot = {"state": "setup"}
+        reason = "Cannot open the ledger. Check state volume permissions and available space."
         try:
             if db is None:
                 db = ledger(STATE / "reporter.sqlite")
             if (STATE / "settings.json").is_file():
+                reason = "Cannot load the saved settings. Check the configuration and the reporter version."
                 cfg = load()
                 if cfg != previous:
                     # Any mode, source or policy change creates a new live boundary.
                     since = now if any(getattr(cfg, p) == "report" for p in PROVIDERS) else 0
+                    reason = "Cannot update the delivery queue. Check the state volume and available space."
                     check_queue(db, cfg)
                     previous = cfg
-                keys = {p: credentials(p) for p in PROVIDERS if getattr(cfg, p) == "report"}
-                streams = receive(cfg, now) if cfg.abuseipdb != "off" or cfg.dshield != "off" else {}
-                require(load() == cfg and 0 <= time.time_ns() - now <= 60 * SECOND)
+                keys = {}
+                for provider in PROVIDERS:
+                    if getattr(cfg, provider) == "report":
+                        reason = f"Cannot load {provider} credentials. Check the state volume and return this destination to preview."
+                        keys[provider] = credentials(provider)
+                streams = read_window(cfg, now, deadline) if cfg.abuseipdb != "off" or cfg.dshield != "off" else {}
+                reason = "Settings changed during the poll. The worker will reload them."
+                require(load() == cfg)
+                reason = "The system clock moved backwards. Check clock synchronization."
+                elapsed = time.time_ns() - now
+                require(elapsed >= 0)
+                reason = SLOW_INPUT
+                require(elapsed <= POLL_BUDGET * SECOND)
 
                 def checked_send(req, limit):
                     require(load() == cfg and all(credentials(p) == key for p, key in keys.items())
                             and 0 <= time.time_ns() - now <= 90 * SECOND)
                     return request(req, limit)
 
+                reason = "Cannot evaluate this poll. Check for conflicting sensor IDs and ledger errors."
                 snapshot = evaluate(db, cfg, now, since, streams, keys, checked_send)
             else:
                 previous = None
+            reason = "Cannot read the ledger. Check the state volume and available space."
             snapshot.update(totals(db, now))
         except Exception as error:
             previous = None
-            snapshot = {"state": "paused", "reason": "Input file missing" if isinstance(error, FileNotFoundError)
-                        else "Check input, credentials and storage"}
+            snapshot = {"state": "paused", "reason": str(error) if isinstance(error, FeedError) else reason}
             if db is not None:
                 db.close()
                 db = None
@@ -86,11 +125,19 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def local_host(self):
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1:
+            return None
+        match = re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?", hosts[0], re.I | re.ASCII)
+        if not match or (match[1] and not 1 <= int(match[1]) <= 65535):
+            return None
+        return hosts[0].lower()
+
     def setup_request(self):
-        host = self.headers.get("Host", "")
-        origin = self.headers.get("Origin", "")
-        if (not re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host)
-                or origin not in ("http://" + host, "https://" + host)
+        host = self.local_host()
+        origins = self.headers.get_all("Origin", [])
+        if (not host or origins not in (["http://" + host], ["https://" + host])
                 or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
             raise Problem("Use the local setup page on the Docker host or through a loopback tunnel.", 403)
         if self.headers.get_content_type() != "application/json" or "Transfer-Encoding" in self.headers:
@@ -124,6 +171,9 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(json.dumps(result).encode(), "application/json", code)
 
     def do_GET(self):
+        if not self.local_host():
+            self.respond(b"Use a local loopback address.", "text/plain", 403)
+            return
         path = self.path.split("?", 1)[0]
         if path in ("/status.json", "/health"):
             value = status if path == "/status.json" else {"state": status["state"]}

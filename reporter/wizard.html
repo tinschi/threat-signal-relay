@@ -13,7 +13,7 @@
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.04</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.05</small></a>
       <nav aria-label="Workspace"><a href="/">Reporter</a><a href="/tools/#overview">Tactical overview</a>
         <a href="/tools/#reports">Grafana exports</a><a href="/setup/" aria-current="page">Setup</a></nav>
     </div>
@@ -138,13 +138,15 @@
                   <p class="callout warn">Only select dedicated decoys. A verified connection can count as a weak probe. Three correlated failures on one protocol within five minutes take priority. Never forward credentials.</p>
                 </div>
               </div>
-              <details id="limits">
-                <summary>Scan threshold and daily limit</summary>
+              <div id="limits">
+                <h3>AbuseIPDB reporting limits</h3>
                 <div class="fields">
-                  <label>Distinct ports per scan<input type="number" id="scan_ports" required min="1" max="65535"></label>
+                  <label>Minimum distinct destination ports<input type="number" id="scan_ports" required min="1" max="65535"></label>
                   <label>AbuseIPDB attempts per 24h<input type="number" id="daily_limit" required min="1" max="1000"></label>
                 </div>
-              </details>
+                <p>Scans require 2 ports by default. Repeated hits on one port count once per source and WAN target. This also applies to decoy probes. Verified login failures and exploit alerts have separate rules.</p>
+                <p class="callout warn" id="single-port" role="status" hidden>With a threshold of 1, a single verified scan alert or dedicated decoy connection can qualify after the five-minute wait. Check for legitimate traffic in preview.</p>
+              </div>
             </div>
 
             <div class="step" id="page4" hidden>

@@ -32,7 +32,8 @@ Trusted Loki streams or a local labelled file
    Choose `dynamic` only with the snapshot feed described below. Exclude your
    other networks, provider infrastructure and authorized test sources.
 4. Configure the Zeek WAN capture for AbuseIPDB, or skip it to use DShield
-   alone. Leave the Cowrie input off unless you operate a dedicated decoy and
+   alone. Review **Minimum distinct destination ports** under **Evidence**.
+   Leave the Cowrie input off unless you operate a dedicated decoy and
    trust its sanitized feed. Choose **Run checks** and review each result.
    **Save preview** preserves disabled destinations. The web wizard cannot
    change a live configuration. The service polls every 30 seconds.
@@ -43,8 +44,10 @@ Trusted Loki streams or a local labelled file
 
 The status console is unauthenticated. Keep its port bound to loopback.
 Use an authenticated tunnel to the Docker host's loopback port if working
-remotely. The setup API only accepts the matching local browser origin
-(`127.0.0.1`, `localhost` or `[::1]`). For a different local port, open
+remotely. All console routes, including `/status.json` and `/health`, require
+a single local Host header (`127.0.0.1`, `localhost` or `[::1]`, optionally
+with a port). The setup API also checks the browser origin. Health probes
+should use the loopback address. For a different local port, open
 `/setup/` on the forwarded port and enter the code. Run a separate project,
 state volume and local port for each independently managed WAN boundary.
 Do not mount the Docker socket.
@@ -80,6 +83,7 @@ step for each warning. Correct the setting and run the checks again.
 | No stable WAN interval | Verify the publisher and bracket each event with identical snapshots within 180 seconds. Never classify LAN traffic as WAN to pass a check. |
 | Missing or ambiguous handshake | Check capture node, interface, connection state and direction before NAT. Look for duplicate Zeek feeds. A blocked SYN is expected on a protected service. |
 | Stale Cowrie heartbeat | Verify the trusted relay, ready flag and clock. Do not send raw login records. |
+| Below scan threshold | Compare the number of distinct verified destination ports for each source and target. A single port is expected to stay below the default. |
 
 Input errors block saving. Review and acknowledge warnings before saving a
 preview. Recheck after changes or after five minutes. Saving, ending the
@@ -87,10 +91,11 @@ session or issuing another link invalidates the previous link. To revoke
 access manually, run `docker compose run --rm setup revoke`. Closing a tab
 alone does not revoke the private link. Keep it private for its entire life.
 
-For terminal-only setup use `docker compose run --rm setup`. That original
-workflow returns both destinations to preview and removes saved provider keys
-when you confirm. It skips the browser checks. Run the web wizard separately
-to verify an existing configuration.
+For terminal-only setup use `docker compose run --rm setup`. Invalid answers
+repeat the affected question. The scan minimum appears when Zeek is selected.
+Saving preserves disabled destinations, returns active ones to preview and
+removes saved provider keys. Declining to save leaves the configuration and
+keys untouched. Run the web wizard separately to verify the evidence sources.
 
 ## Evidence inputs
 
@@ -116,9 +121,10 @@ A missing or mismatched label yields no eligible observations. Standardize
 labels in the collector or adjust the fields in [Settings](../reporter/config.py)
 inside the private state volume while the worker is stopped. Keep both modes
 in preview during changes. Preserve exact values when editing `settings.json`.
-The interactive defaults are one distinct qualified scan port and at most
-100 AbuseIPDB attempts per rolling day. `scan_ports` can increase the threshold.
-`daily_limit` accepts 1 through 1,000. Stay within your provider allowance.
+New configurations default to `scan_ports=2` and `daily_limit=100` AbuseIPDB
+attempts per rolling day. Existing installations with a saved value of `1`
+keep that value on upgrade. The web wizard accepts a scan minimum of 1 through
+65,535 and a daily limit of 1 through 1,000. Stay within your provider allowance.
 
 **Loki** uses the [range query API](https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-logs-within-a-range-of-time)
 at the chosen base URL from the container. Use a protected, read-only endpoint
@@ -158,9 +164,19 @@ normalized actions alone lack the packet evidence required by this reporter.
   plausible timing on the configured WAN node and interface. Connections can
   arrive late. The review window is 30 minutes. No address translation is
   inferred. An IDS alert alone is insufficient.
-- A qualifying scan signature or connection to an explicitly designated decoy
-  port is rank 1, category 14. It waits five minutes for stronger evidence.
-  A reviewed exploit needs both a matching signature family and an approved
+- Scan alerts require **two distinct destination ports** by default. Each
+  port needs its own matching WAN handshake. Ten alerts on port 22 count as
+  one port. A qualifying alert on port 23 from the same source to the same
+  target within the review window can supply the second port.
+- Verified connections to designated decoys use the same minimum, counted
+  separately from scan alerts over the two minutes ending at the latest
+  decoy connection. With one dedicated port and the default minimum, a
+  connection alone cannot qualify. Failed login evidence can still qualify.
+- Setting the minimum to `1` allows a single qualifying scan alert or decoy
+  connection. Both are rank 1, category 14. The five-minute wait for stronger
+  evidence starts at the first qualifying observation. Review the preview for
+  legitimate traffic before switching to live delivery.
+- A reviewed exploit needs both a matching signature family and an approved
   identifier. It is rank 3, category 15. The initial allowlist is in
   [the policy module](../reporter/policy.py). No proprietary rules are bundled.
 - The optional existing Cowrie feed provides rank 2. Require three distinct
@@ -195,8 +211,12 @@ Review the [AbuseIPDB API](https://docs.abuseipdb.com/api/v2),
 [category definitions](https://www.abuseipdb.com/categories) and
 [SANS DShield submission guidance](https://isc.sans.edu/howto.html).
 Confirm your right to share the data and exclude authorized activity.
-Each enable command requires preview mode, a private terminal and typed
-confirmation. Run **only the one you intend to activate**.
+Each enable command requires preview mode and a private interactive terminal.
+Run **only the one you intend to activate**. Enter the numeric user ID for
+DShield, then the hidden key. AbuseIPDB only prompts for its key. Use Ctrl+C
+to cancel before submitting the key. Once the key passes the local format
+check, the selected destination is enabled for the next poll **without a
+second prompt**. This command does not verify acceptance by the provider.
 
 | Destination | Enable real delivery | Return to preview |
 | --- | --- | --- |
@@ -226,9 +246,19 @@ polls after 24 hours. Secure backups and SQLite journals separately.
 Only the aggregate [reporter status](grafana.md#reporter-status) goes to stdout.
 
 Use `docker compose logs --tail 10 reporter` to check recent polls. Empty
-counters can mean missing labels. A paused worker indicates unavailable input,
-invalid configuration, an incomplete query or a storage fault. Inspect those
-locally before resuming. Never post raw diagnostics or keys in a public issue.
+counters can mean missing labels. The console and logs show a reason when
+processing pauses. The worker retries after 30 seconds. An incomplete read
+is discarded in full. Persistent overload will continue to pause processing.
+
+| Message | What to check |
+| --- | --- |
+| More than 50,000 matched records | Check for duplicate ingestion and narrow the collector labels to the required WAN streams. |
+| Matched message bodies exceed 32 MiB | Count UTF-8 bytes across matched messages. Exclude unrelated streams at the collector. |
+| Input exceeds 64 MiB | Atomically replace the local file with a complete rolling 33-minute snapshot. |
+| Input exceeded 60 seconds | Check Loki range query latency, collector load and storage speed. |
+
+Preserve complete evidence windows. Sampling can hide conflicting sessions or
+stronger evidence. Never post raw diagnostics or keys in a public issue.
 
 For upgrades or rollback, return both modes to preview, stop the worker and
 back up the volume securely. Check out the selected release and rebuild with

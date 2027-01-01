@@ -2,17 +2,15 @@
 """Read-only checks on the same inputs and evidence rules used by the worker."""
 from collections import Counter
 import ipaddress
-import re
 import socket
 import ssl
 import time
 from urllib.error import HTTPError, URLError
 
-from .config import INPUT, decode, require
+from .config import INPUT, LABEL, decode, require
 from .inputs import FeedError, file_rows, loki_page, receive, request
 from .policy import BAD_ROW, HEARTBEAT, SECOND, WAN_GAP, WINDOW, Wan, review
 
-LABEL = re.compile(r"[a-zA-Z0-9_.:-]{1,128}")
 APPLICATIONS = {"filter_app": "packet", "wan_app": "wan", "alert_app": "alert",
                 "zeek_app": "flow", "auth_app": "auth"}
 
@@ -262,6 +260,9 @@ def diagnose(cfg, now, directory=INPUT, get=None):
                 add("warn", "Missing matching flow", quantity(checks["unmatched"], "alert") + " without a match. Compare capture times and pre-NAT tuples. Zeek can log at connection close.", 3)
             if can_verify and checks["approved_alerts"] > checks["correlated"] + checks["ambiguous"] + checks["unmatched"]:
                 add("warn", "Alert ownership", "Some supported alerts failed the WAN or exclusion checks. Verify addresses at the event time.", 2)
+        if result.reasons["Below distinct port threshold"]:
+            add("info", "Below scan threshold", f"Scan or decoy evidence covered fewer than {cfg.scan_ports} distinct "
+                "destination ports for the same source and WAN target. Repeated hits on one port count once.", 3)
         if cfg.auth_host:
             if result.auth_ready:
                 add("pass", "Cowrie heartbeat", f"Ready within {HEARTBEAT // SECOND} seconds. " +

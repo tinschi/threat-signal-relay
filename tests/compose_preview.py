@@ -9,7 +9,7 @@ import time
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from test_reporter import BASE, DST, SRC, SECOND, flow, packet, alert
+from test_reporter import BASE, DST, SRC, SECOND, scan_pair
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("COMPOSE_PROJECT_NAME", "").startswith("tsr-ci-"):
     sys.exit("This test requires an isolated CI project.")
@@ -24,9 +24,10 @@ if status()["state"] != "setup":
     sys.exit("Expected empty test state.")
 ts = (int(time.time()) - 400) * SECOND
 with Path("local/input/events.jsonl").open("x", encoding="utf-8") as output:
-    for kind, (at, line) in {"flow": flow(ts), "packet": packet(ts), "alert": alert(ts)}.items():
-        print(json.dumps(dict(time_ns=at, labels=BASE.streams()[kind], line=line)), file=output)
-answers = ["n", "", "edge", "outside", "", DST, "", "y", "probe", "capture", "external", "n", "y"]
+    for kind, records in scan_pair(ts).items():
+        for at, line in records:
+            print(json.dumps(dict(time_ns=at, labels=BASE.streams()[kind], line=line)), file=output)
+answers = ["n", "", "edge", "outside", "", DST, "", "y", "probe", "capture", "external", "n", "", "y"]
 subprocess.run(["docker", "compose", "run", "--rm", "-T", "--entrypoint", "python", "setup",
                 "-c", "from reporter.setup import wizard; wizard()"], input="\n".join(answers) + "\n",
                text=True, check=True, stdout=subprocess.DEVNULL)
@@ -43,6 +44,7 @@ def wizard_call(action, **params):
 
 
 draft = wizard_call("open")["values"]
+assert draft["scan_ports"] == 2
 assert len(wizard_call("inspect", values=draft)["suggestions"]) == 3
 check = wizard_call("check", values=draft)
 assert check["counts"]["abuse"] == check["counts"]["packets"] == 1
@@ -54,6 +56,7 @@ for _ in range(50):
         break
     time.sleep(1)
 assert current["state"] == "running", current["state"]
+assert current["scan_ports"] == 2
 assert current["abuseipdb"] == current["dshield"] == "preview"
 assert current["abuse_ready"] == current["dshield_ready"] == 1
 assert current["confirmed"] == current["transported"] == current["queued"] == 0

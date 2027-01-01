@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, replace
 from getpass import getpass
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -12,10 +13,16 @@ import sys
 import tempfile
 import time
 
-from .config import STATE, PROVIDERS, Settings, decode, load, loki_url, port, require
+from .config import LABEL, STATE, PROVIDERS, Settings, decode, ip, load, loki_url, port, require
 
 ACCESS = "setup-access.json"
 ACCESS_SECONDS = 1200
+KEY = re.compile(r"[a-zA-Z0-9._-]{8,256}")
+LOKI_HINT = "Use an HTTP or HTTPS base URL without credentials, query parameters or fragments."
+
+
+class SetupError(ValueError):
+    """Only explicit operator guidance may be shown in the terminal."""
 
 
 @contextmanager
@@ -49,9 +56,9 @@ def grant():
     print("Unlock the local setup wizard for 20 minutes. This replaces any previous link.")
     print("Authorize a trusted Loki base URL reachable from the reporter, without credentials.")
     current = old.loki if old and old.source == "loki" else ""
-    url = ask("Loki URL (Enter keeps the current URL, - for local files only)" if current else
-              "Loki URL (Enter for local files only)", current)
-    code = issue("" if url == "-" else url)
+    prompt = "Loki URL (Enter keeps the current URL, - for local files only)" if current else "Loki URL (Enter for local files only)"
+    url = checked(prompt, current, lambda s: "" if s in ("", "-") else loki_url(s), LOKI_HINT)
+    code = issue(url)
     print("\nPrivate setup link. Open on the Docker host. Never share this link or code.")
     print("http://127.0.0.1:8787/setup/#" + code)
     print("Or paste this code on the local Setup page: " + code)
@@ -71,9 +78,9 @@ def store(name, values):
 def credentials(name):
     require(name in PROVIDERS)
     value = decode((STATE / (name + ".key")).read_text(encoding="utf-8"))
-    require(isinstance(value["key"], str) and re.fullmatch(r"[a-zA-Z0-9._-]{8,256}", value["key"]))
+    require(isinstance(value["key"], str) and KEY.fullmatch(value["key"]))
     if name == "dshield":
-        require(re.fullmatch(r"[0-9]{1,16}", value["user"]) and int(value["user"]) > 0)
+        user_id(value["user"])
     return value
 
 
@@ -87,57 +94,114 @@ def yes(label, default=False):
         reply = ask(label + " (y/n)", "y" if default else "n").lower()
         if reply in ("y", "yes", "n", "no"):
             return reply.startswith("y")
+        print("Enter y or n.")
+
+
+def checked(label, default, parse, hint):
+    while True:
+        value = ask(label, default)
+        try:
+            return parse(value)
+        except ValueError:
+            print(hint)
+
+
+def label_value(prompt, default):
+    def parse(value):
+        require(LABEL.fullmatch(value))
+        return value
+    return checked(prompt, default, parse, "Use 1–128 letters, digits, dots, underscores, colons or hyphens.")
+
+
+def user_id(text):
+    require(isinstance(text, str) and re.fullmatch(r"[0-9]{1,16}", text) and int(text) > 0)
+    return text
 
 
 def items(text):
-    return tuple(s.strip() for s in text.split(",") if s.strip())
+    values = tuple(s.strip() for s in text.split(","))
+    require(all(values))
+    return values
+
+
+def wan_addresses(text):
+    if text == "dynamic":
+        return ()
+    addresses = items(text)
+    require(len(addresses) <= 16)
+    return tuple(str(ip(addr)) for addr in addresses)
+
+
+def networks(text):
+    if text == "none":
+        return ()
+    values = items(text)
+    require(len(values) <= 256)
+    for value in values:
+        require("%" not in value)
+        ipaddress.ip_network(value)
+    return values
+
+
+def decoys(text):
+    ports = tuple(port(p) for p in items(text))
+    require(set(ports) <= {22, 23} and len(ports) == len(set(ports)))
+    return ports
 
 
 def wizard(old=None):
     original = asdict(old) if old else {}
     get = lambda key, fallback="": original.get(key, fallback)
-    print("\nThreatSignalRelay · Guided setup\nBoth destinations will start in preview. No keys required.")
+    print("\nThreatSignalRelay · Guided setup\nDisabled destinations stay off. Others start in preview. No keys required.")
     print("\n1 / 4   Trusted input")
     loki = yes("Read an existing Loki instance", get("source") == "loki")
-    url = ask("Loki base URL reachable from Docker", get("loki")) if loki else ""
+    url = checked("Loki base URL reachable from Docker", get("loki"), loki_url, LOKI_HINT) if loki else ""
     if not loki:
         print("Place a rolling, trusted events.jsonl in local/input. See docs/reporter.md for the format.")
-    job = ask("Firewall job label", get("firewall_job", "firewall"))
-    host = ask("Firewall hostname label", get("firewall_host"))
-    iface = ask("WAN interface in filterlog", get("wan_interface"))
-    facility = ask("WAN and Suricata facility label", get("facility", "local0"))
+    job = label_value("Firewall job label", get("firewall_job", "firewall"))
+    host = label_value("Firewall hostname label", get("firewall_host"))
+    iface = label_value("WAN interface in filterlog", get("wan_interface"))
+    facility = label_value("WAN and Suricata facility label", get("facility", "local0"))
     print("\n2 / 4   Owned addresses and exclusions")
     print("Use dynamic only if you collect WAN_TARGETS_V1 snapshots.")
-    addresses = ask("Own public WAN addresses, comma-separated", ", ".join(get("wan_addresses", ())) or "dynamic")
-    fixed = () if addresses == "dynamic" else items(addresses)
-    require(fixed or addresses == "dynamic")
+    fixed = checked("Own public WAN addresses, comma-separated", ", ".join(get("wan_addresses", ())) or "dynamic",
+                    wan_addresses, "Enter up to 16 public IP addresses you control, or dynamic for snapshots.")
     print("Exclude your other addresses, providers, test systems and authorized scanners.")
-    excluded = ask("Excluded addresses or networks, comma-separated", ", ".join(get("exclusions", ())) or "none")
-    exclusions = () if excluded == "none" else items(excluded)
+    exclusions = checked("Excluded addresses or networks, comma-separated", ", ".join(get("exclusions", ())) or "none",
+                         networks, "Enter up to 256 IPs or CIDR networks starting at the network address, or none.")
     print("\n3 / 4   AbuseIPDB evidence")
     print("A blocked SYN alone cannot qualify. Use a trusted Zeek WAN capture for complete TCP handshakes.")
     use_zeek = yes("Connect Zeek now", bool(get("zeek_host")))
-    zeek_host = ask("Zeek hostname label", get("zeek_host")) if use_zeek else ""
-    zeek_node = ask("Zeek capture_node", get("zeek_node")) if use_zeek else ""
-    zeek_interface = ask("Zeek capture_interface", get("zeek_interface") or iface) if use_zeek else ""
-    if use_zeek:
-        require(zeek_host and zeek_node and zeek_interface)
+    zeek_host = label_value("Zeek hostname label", get("zeek_host")) if use_zeek else ""
+    zeek_node = label_value("Zeek capture_node", get("zeek_node")) if use_zeek else ""
+    zeek_interface = label_value("Zeek capture_interface", get("zeek_interface") or iface) if use_zeek else ""
     auth_host, ports = "", ()
     if use_zeek and yes("Use an existing sanitized Cowrie feed on dedicated decoy ports", bool(get("auth_host"))):
-        auth_host = ask("Sanitized feed hostname label", get("auth_host"))
-        ports = tuple(port(p) for p in items(ask("Dedicated WAN decoy ports only (22, 23 or both)",
-                                                ",".join(map(str, get("decoy_ports", ()))))))
-        require(auth_host and ports)
+        auth_host = label_value("Sanitized feed hostname label", get("auth_host"))
+        ports = checked("Dedicated WAN decoy ports only", ",".join(map(str, get("decoy_ports", ()))), decoys,
+                        "Enter 22, 23 or 22,23. Only select dedicated decoys.")
+    scan_ports = get("scan_ports", Settings.scan_ports)
+    if use_zeek:
+        print("Repeated hits on one port count once per source and WAN target. Login and exploit rules are separate.")
+        scan_ports = checked("Minimum distinct destination ports for scans and decoy probes", str(scan_ports),
+                             port, "Enter a whole number from 1 to 65535. The default is 2.")
+        if scan_ports == 1:
+            print("A single verified scan alert or decoy connection can qualify after the five-minute wait.")
     print("\n4 / 4   Review")
+    modes = {p: "off" if get(p) == "off" else "preview" for p in PROVIDERS}
     cfg = Settings(**(original | dict(source="loki" if loki else "files", loki=url, firewall_job=job,
                                      firewall_host=host, wan_interface=iface, facility=facility,
                                      wan_addresses=fixed, exclusions=exclusions, zeek_host=zeek_host,
                                      zeek_node=zeek_node, zeek_interface=zeek_interface,
-                                     auth_host=auth_host, decoy_ports=ports, abuseipdb="preview", dshield="preview")))
+                                     auth_host=auth_host, decoy_ports=ports, scan_ports=scan_ports) | modes))
     print("Input", cfg.source, "· WAN", "fixed" if fixed else "dynamic", "· exclusions", len(exclusions))
     print("Zeek", "configured" if use_zeek else "missing", "· sanitized feed", "enabled" if ports else "off")
-    print("AbuseIPDB preview · SANS DShield preview · daily AbuseIPDB limit", cfg.daily_limit)
-    if yes("Save and put both reporters in preview", True):
+    print("AbuseIPDB", cfg.abuseipdb, "· SANS DShield", cfg.dshield, "· daily AbuseIPDB limit", cfg.daily_limit)
+    if use_zeek:
+        print("Minimum distinct destination ports", cfg.scan_ports)
+    if old and any(getattr(old, p) == "report" for p in PROVIDERS):
+        print("Saving returns active destinations to preview and removes their saved keys.")
+    if yes("Save these settings", True):
         store("settings.json", asdict(cfg))
         for name in PROVIDERS:
             (STATE / (name + ".key")).unlink(missing_ok=True)
@@ -145,28 +209,35 @@ def wizard(old=None):
 
 
 def change(name, mode):
-    require(name in PROVIDERS and mode in ("preview", "report", "off"))
-    cfg = load()
+    if name not in PROVIDERS or mode not in ("preview", "report", "off"):
+        raise SetupError("Choose abuseipdb or dshield and use enable, preview or off.")
+    try:
+        cfg = load()
+    except FileNotFoundError:
+        raise SetupError("No settings found. Run setup web or setup first.") from None
+    if mode == "report":
+        if getattr(cfg, name) == "report":
+            raise SetupError(f"{name} is already enabled. Use setup preview {name} before changing credentials.")
+        if getattr(cfg, name) != "preview":
+            raise SetupError(f"{name} is off. Run setup preview {name} and check the preview first.")
+        if name == "abuseipdb" and not cfg.zeek_host:
+            raise SetupError("Zeek is not configured. Set up a trusted Zeek WAN capture before enabling AbuseIPDB.")
     updated = replace(cfg, **{name: mode})
     if mode == "report":
-        require(getattr(cfg, name) == "preview")
-        print("This enables real submissions after the service picks up the change.")
+        print("Entering credentials enables real submissions on the next poll. Press Ctrl+C to cancel.")
         if name == "abuseipdb":
             print("AbuseIPDB receives source addresses, categories, times and generated evidence summaries.")
         else:
             print("SANS DShield receives source AND destination IPs, ports, protocol, flags and times.")
-        if not yes("Have you verified the preview, WAN ownership, feed integrity, exclusions and consent"):
-            return
         values = {}
         if name == "dshield":
-            values["user"] = ask("DShield numeric user ID")
-            require(re.fullmatch(r"[0-9]{1,16}", values["user"]) and int(values["user"]) > 0)
-        values["key"] = getpass("API key (hidden): ").strip()
-        require(re.fullmatch(r"[a-zA-Z0-9._-]{8,256}", values["key"]))
-        phrase = "ENABLE " + name.upper()
-        if ask("Type " + phrase + " to enable this destination") != phrase:
-            print("Cancelled. Mode unchanged.")
-            return
+            values["user"] = checked("DShield numeric user ID", "", user_id, "Enter a positive ID of 1–16 digits.")
+        while True:
+            values["key"] = getpass("API key (hidden): ").strip()
+            if KEY.fullmatch(values["key"]):
+                break
+            print("Unsupported key format. TSR accepts 8–256 letters, digits, dots, underscores or hyphens.")
+            print("Keep the original provider key intact. Press Ctrl+C to cancel.")
         store(name + ".key", values)
     store("settings.json", asdict(updated))
     if mode != "report":
@@ -176,9 +247,10 @@ def change(name, mode):
 
 def main(args):
     os.umask(0o077)
+    if (args in ([], ["web"]) or args[:1] == ["enable"]) and not sys.stdin.isatty():
+        raise SetupError("Use an interactive terminal. Run docker compose run --rm setup without -T.")
     with settings_lock():
         if args == ["web"]:
-            require(sys.stdin.isatty())
             grant()
             return
         if args == ["revoke"]:
@@ -186,11 +258,9 @@ def main(args):
             print("Web setup access revoked.")
             return
         if not args:
-            require(sys.stdin.isatty())
             (STATE / ACCESS).unlink(missing_ok=True)
             wizard(load() if (STATE / "settings.json").exists() else None)
         elif len(args) == 2 and args[0] in ("enable", "preview", "off"):
-            require(args[0] != "enable" or sys.stdin.isatty())
             (STATE / ACCESS).unlink(missing_ok=True)
             change(args[1], "report" if args[0] == "enable" else args[0])
         else:
@@ -200,5 +270,13 @@ def main(args):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except (Exception, KeyboardInterrupt):
-        sys.exit("Setup stopped. Check input, permissions and the required preview mode. No keys are printed.")
+    except SetupError as exc:
+        sys.exit(str(exc))
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("Setup cancelled.")
+    except BlockingIOError:
+        sys.exit("Another setup session is writing settings. Try again when it finishes.")
+    except OSError:
+        sys.exit("Cannot access the state volume. Check storage space and permissions for UID 10001.")
+    except Exception:
+        sys.exit("Setup stopped. Check the saved settings and the reporter version. No keys are printed.")

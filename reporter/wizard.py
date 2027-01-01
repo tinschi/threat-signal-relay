@@ -10,8 +10,8 @@ from threading import Lock
 import time
 
 from . import setup
-from .config import PROVIDERS, Settings, decode, ip, load
-from .diagnostics import APPLICATIONS, LABEL, diagnose, failure, inventory
+from .config import LABEL, PROVIDERS, Settings, decode, ip, load
+from .diagnostics import APPLICATIONS, diagnose, failure, inventory
 
 LABELS = {f.name for f in fields(Settings) if f.name.endswith(("_host", "_job", "_app", "_interface", "_node"))}
 LABELS.add("facility")

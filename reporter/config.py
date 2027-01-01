@@ -12,6 +12,7 @@ STATE = Path(os.environ.get("TSR_STATE", "local/state"))
 INPUT = Path(os.environ.get("TSR_INPUT", "local/input"))
 MODES = ("off", "preview", "report")
 PROVIDERS = ("abuseipdb", "dshield")
+LABEL = re.compile(r"[a-zA-Z0-9_.:-]{1,128}")
 
 
 def require(ok):
@@ -72,7 +73,7 @@ class Settings:
     auth_host: str = ""
     auth_job: str = "cowrie-auth"
     decoy_ports: tuple = ()
-    scan_ports: int = 1
+    scan_ports: int = 2
     daily_limit: int = 100
     abuseipdb: str = "preview"
     dshield: str = "preview"
@@ -92,7 +93,7 @@ class Settings:
                 value = getattr(self, f.name)
                 if f.name in ("auth_host", "zeek_host", "zeek_node", "zeek_interface") and value == "":
                     continue
-                require(isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", value))
+                require(isinstance(value, str) and LABEL.fullmatch(value))
         require(bool(self.zeek_host) == bool(self.zeek_node) == bool(self.zeek_interface))
         require(self.zeek_host or (not self.auth_host and self.abuseipdb != "report"))
         require(all(getattr(self, name) in MODES for name in PROVIDERS))

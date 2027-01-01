@@ -44,7 +44,9 @@ class Sources(unittest.TestCase):
         self.assertEqual(len(found["suggestions"]), 3)
         self.assertEqual({s["interface"] for s in found["suggestions"]}, {"external", "outside", ""})
         result = diagnose(BASE, NOW, self.root)
-        self.assertEqual(result["counts"], dict(records=3, packets=1, abuse=1, waiting=0))
+        self.assertEqual(result["counts"], dict(records=3, packets=1, abuse=0, waiting=0))
+        self.assertIn("Below scan threshold", self.titles())
+        self.assertEqual(diagnose(replace(BASE, scan_ports=1), NOW, self.root)["counts"]["abuse"], 1)
         for value in (SRC, DST, "Synthetic", "50001", "3000::", "history"):
             self.assertNotIn(value, json.dumps([found, result]))
 
@@ -128,7 +130,8 @@ class Sources(unittest.TestCase):
         found = inventory("loki", URL, APPS, NOW, get=simulated)
         self.assertEqual(len(found["suggestions"]), 3)
         self.assertEqual(len(seen), 5)
-        self.assertEqual(diagnose(cfg, NOW, get=simulated)["counts"]["abuse"], 1)
+        self.assertEqual(diagnose(cfg, NOW, get=simulated)["counts"]["abuse"], 0)
+        self.assertEqual(diagnose(replace(cfg, scan_ports=1), NOW, get=simulated)["counts"]["abuse"], 1)
         self.assertTrue(all('hostname="' in s for s in seen[5:]))
 
     def test_service_errors_are_actionable_and_redacted(self):
@@ -179,12 +182,14 @@ class Session(unittest.TestCase):
                 loki_url(value)
         for changes in (dict(source="loki"), dict(loki=URL), dict(abuseipdb="report"), dict(key="discard"),
                         dict(filter_app="x\""), dict(firewall_host=""), dict(exclusions=["bad"]),
-                        dict(zeek=True), dict(dynamic=False, wan_addresses=["192.0.2.1"]), dict(daily_limit=0)):
+                        dict(zeek=True), dict(dynamic=False, wan_addresses=["192.0.2.1"]), dict(daily_limit=0),
+                        dict(scan_ports=0), dict(scan_ports=65536), dict(scan_ports=False)):
             with self.assertRaises(Problem):
                 self.call("check", values=self.draft | changes)
 
     @patch("reporter.wizard.diagnose", return_value=dict(rows=[dict(level="pass")]))
     def test_save_uses_checked_settings_and_never_arms(self, _):
+        self.assertEqual(self.draft["scan_ports"], 2)
         with self.assertRaises(Problem):
             self.call("save")
         result = self.call("check")
@@ -192,11 +197,14 @@ class Session(unittest.TestCase):
         self.assertFalse((self.root / "settings.json").exists())
         with self.assertRaises(Problem):
             self.call("save", values=self.draft | {"firewall_job": "different"}, receipt=receipt)
+        with self.assertRaises(Problem):
+            self.call("save", values=self.draft | {"scan_ports": 1}, receipt=receipt)
         with patch("reporter.wizard.time.monotonic", return_value=10**14):
             with self.assertRaises(Problem):
                 self.call("save", receipt=receipt)
         self.call("save", receipt=receipt)
         self.assertEqual((load().abuseipdb, load().dshield), ("preview", "preview"))
+        self.assertEqual(load().scan_ports, 2)
         self.assertEqual([p.name for p in self.root.glob("*.key")], [])
         with self.assertRaises(Problem):
             self.call("save", receipt=receipt)

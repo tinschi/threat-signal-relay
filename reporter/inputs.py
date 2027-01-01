@@ -6,6 +6,10 @@ from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Requ
 from .config import INPUT, decode, require
 from .policy import SECOND, WINDOW, WAN_GAP
 
+MAX_RECORDS = 50_000
+MAX_BODY_BYTES = 32 * 1024 * 1024
+MAX_FILE_BYTES = 64 * 1024 * 1024
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -24,12 +28,12 @@ def matches(labels, wanted):
 
 
 class FeedError(ValueError):
-    """Only operator instructions and line numbers may be exposed by the wizard."""
+    """Only redacted operator guidance and line numbers can appear in the console."""
 
 
 def file_rows(directory):
     with (directory / "events.jsonl").open("rb") as source:
-        if source.seek(0, 2) > 64 * 1024 * 1024:
+        if source.seek(0, 2) > MAX_FILE_BYTES:
             raise FeedError("The input exceeds 64 MiB. Rotate events.jsonl to a rolling 33-minute snapshot.")
         source.seek(0)
         for index, raw in enumerate(source, 1):
@@ -60,10 +64,16 @@ def receive(cfg, now, directory=INPUT, get=request, observe=None):
 
     def append(kind, stamp, line):
         nonlocal count, size
-        require(isinstance(line, str) and len(line) <= 16384 and "\n" not in line and "\r" not in line)
-        size += len(line)
+        if not isinstance(line, str) or len(line) > 16384 or "\n" in line or "\r" in line:
+            raise FeedError("Invalid message body. Use a single line of up to 16,384 characters per record.")
+        size += len(line.encode("utf-8"))
         count += 1
-        require(count <= 50000 and size <= 32 * 1024 * 1024)
+        if count > MAX_RECORDS:
+            raise FeedError("More than 50,000 matched records in one poll. Check for duplicate feeds and narrow "
+                            "the collector labels to the required WAN streams.")
+        if size > MAX_BODY_BYTES:
+            raise FeedError("Matched message bodies exceed 32 MiB in one poll. Check for duplicate streams and "
+                            "remove unrelated records at the collector.")
         rows[kind].append((stamp, line))
 
     def scan(kind, wanted, start, end, depth=0):
@@ -71,7 +81,9 @@ def receive(cfg, now, directory=INPUT, get=request, observe=None):
         selector = "{" + ",".join(k + '="' + v + '"' for k, v in wanted.items()) + "}"
         streams = loki_page(cfg.loki, selector, start, end, get)
         if sum(len(stream["values"]) for stream in streams) >= 500:
-            require(end - start > 1)
+            if end - start <= 1:
+                raise FeedError("Loki returned a full page at one timestamp. Preserve nanosecond event times "
+                                "and check for duplicate ingestion.")
             mid = (start + end) // 2
             scan(kind, wanted, start, mid, depth + 1)
             scan(kind, wanted, mid, end, depth + 1)

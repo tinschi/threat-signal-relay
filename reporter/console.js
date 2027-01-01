@@ -31,7 +31,7 @@ function draw(s) {
     (s.wan_ready && (s.zeek || s.abuseipdb === 'off')));
   put('intro-title', paused ? 'Processing paused' : running ?
     (!s.wan_ready ? 'Waiting for WAN snapshots' : 'AbuseIPDB needs a Zeek WAN capture') : 'Connect your evidence sources');
-  put('intro-text', paused ? (s.reason || 'The console cannot reach the worker. Check service logs.') :
+  put('intro-text', paused ? (s.reason ? s.reason + ' The worker retries after 30 seconds.' : 'The console cannot reach the worker. Check service logs.') :
     running ? (!s.wan_ready ? 'Provide fresh, matching WAN snapshots on both sides of each event.' :
       'SANS DShield can use qualifying firewall records independently.') :
       'Start with a trusted log feed. Both destinations start in preview. No API keys required.');
@@ -42,7 +42,10 @@ function draw(s) {
   put('zeek', !running ? '—' : s.abuseipdb === 'off' ? 'Off' : !s.zeek ? 'Missing' : count(s.rows.flow) + ' records');
   put('cowrie', !s.auth_enabled ? 'Off' : s.auth_ready ? 'Fresh' : 'Waiting');
   put('abuse-note', s.abuse_paused ? 'Backoff active. Further submissions are on hold.' :
-    'Requires a verified TCP handshake and an approved alert or dedicated decoy evidence.');
+    s.scan_ports && s.zeek && s.abuseipdb !== 'off' ?
+      'Scan threshold · ' + count(s.scan_ports) + ' distinct destination port' + (s.scan_ports === 1 ? '' : 's') +
+      ' per source and WAN target. A verified TCP handshake is required.' :
+      'Requires a verified TCP handshake and an approved alert or dedicated decoy evidence.');
   put('sans-note', (s.dshield_paused ? 'Batch interval or backoff active. ' : 'Only qualifying inbound WAN blocks. ') +
     'HTTP delivery does not confirm database ingestion.');
   rows('examples', (s.examples || []).map(c => [c.time.slice(11, 19) + ' · ' + c.kind + ' × ' + c.hits,

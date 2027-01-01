@@ -55,11 +55,14 @@ async function run() {
     await page.waitForSelector('#status[data-state]');
     await page.locator('#setup summary').click();
     assert.ok(await page.locator('#setup code').first().isVisible());
+    await page.evaluate(() => draw({ state: 'paused', reason: 'More than 50,000 matched records in one poll.' }));
+    assert.match(await page.locator('#intro-text').innerText(), /50,000.*30 seconds/);
     await page.evaluate(() => draw({ state: 'running', abuseipdb: 'preview', dshield: 'preview',
-      time: new Date().toISOString(), wan_ready: true, zeek: true, rows: { flow: 4 },
+      time: new Date().toISOString(), wan_ready: true, zeek: true, scan_ports: 2, rows: { flow: 4 },
       examples: [{ time: new Date().toISOString(), categories: [18, 22], kind: 'failed logins', hits: 3 }],
       reasons: { 'Waiting five minutes for stronger evidence': 1 } }));
     assert.match(await page.locator('#examples').innerText(), /18, 22/);
+    assert.match(await page.locator('#abuse-note').innerText(), /2 distinct destination ports/);
     for (const width of [1000, 770, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await page.locator('body').evaluate(body => body.scrollWidth <= innerWidth), 'Console overflows at ' + width);
@@ -128,6 +131,9 @@ async function exerciseWizard(page, host, directory) {
   await page.check('#ownership');
   await page.click('#next');
   await page.check('#zeek');
+  assert.equal(await page.inputValue('#scan_ports'), '2');
+  assert.ok(await page.locator('#scan_ports').isVisible());
+  assert.ok(await page.locator('#single-port').isHidden());
   await page.check('#cowrie');
   await page.fill('#auth_host', 'decoy');
   await page.click('#next');
@@ -153,6 +159,17 @@ async function exerciseWizard(page, host, directory) {
   await page.click('#next');
   await page.click('#next');
   await page.getByText('Exact alert correlation', {exact:true}).waitFor();
+  await page.getByText('Below scan threshold', {exact:true}).waitFor();
+  assert.deepEqual(await page.locator('#counters b').allTextContents(), ['3','1','0','0']);
+  await screenshot('wizard-threshold');
+  await page.click('#back');
+  await page.fill('#scan_ports', '1');
+  assert.ok(await page.locator('#single-port').isVisible());
+  await widths();
+  await screenshot('wizard-one-port');
+  await page.click('#next');
+  await page.getByText('Exact alert correlation', {exact:true}).waitFor();
+  assert.equal(await page.getByText('Below scan threshold', {exact:true}).count(), 0);
   assert.equal(await page.locator('.check.warn').count(), 0);
   assert.deepEqual(await page.locator('#counters b').allTextContents(), ['3','1','1','0']);
   assert.doesNotMatch(await page.innerText('#page4'), /3000::|Synthetic/);
@@ -165,6 +182,7 @@ async function exerciseWizard(page, host, directory) {
   assert.equal(saved.abuseipdb, 'preview');
   assert.equal(saved.dshield, 'preview');
   assert.equal(saved.auth_host, '');
+  assert.equal(saved.scan_ports, 1);
   await page.goto(host + '/setup/');
   await page.fill('#code', first);
   await page.click('#enter');
@@ -173,6 +191,7 @@ async function exerciseWizard(page, host, directory) {
   await page.waitForSelector('#page1');
   assert.ok(!page.url().includes('#'));
   assert.equal(await page.inputValue('#firewall_host'), 'edge');
+  assert.equal(await page.inputValue('#scan_ports'), '1');
   await page.click('#close');
   await page.waitForSelector('#access');
   assert.equal(await page.inputValue('#firewall_host'), '');
