@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Local console, temporary setup access and single-writer reporter worker."""
+from functools import cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -14,10 +15,12 @@ from .diagnostics import failure
 from .inputs import FeedError, receive, request
 from .policy import review, SECOND
 from .setup import credentials
+from .simulation import simulate
 from .wizard import Problem, Wizard
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": "reporter/index.html", "/console.css": "reporter/console.css", "/console.js": "reporter/console.js",
+          "/test.css": "reporter/test.css", "/test.js": "reporter/test.js",
           "/setup/": "reporter/wizard.html", "/setup/wizard.css": "reporter/wizard.css", "/setup/wizard.js": "reporter/wizard.js",
           "/tools/": "index.html", "/LICENSE": "LICENSE"}
 for filename in ("app.js", "core.js", "demo.js", "geo.js", "map.js", "reports.js", "world.js", "mark.svg", "ui.css"):
@@ -27,6 +30,11 @@ status = {"state": "starting"}
 wizard = Wizard()
 POLL_BUDGET = 60
 SLOW_INPUT = "Input exceeded 60 seconds. Check collector load, Loki query latency and duplicate feeds."
+
+
+@cache
+def example():
+    return json.dumps(simulate()).encode()
 
 
 def evaluate(db, cfg, now, since, streams, keys, send=request):
@@ -175,7 +183,10 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(b"Use a local loopback address.", "text/plain", 403)
             return
         path = self.path.split("?", 1)[0]
-        if path in ("/status.json", "/health"):
+        if path == "/test/examples.json":
+            response = example()
+            mime = "application/json"
+        elif path in ("/status.json", "/health"):
             value = status if path == "/status.json" else {"state": status["state"]}
             response = json.dumps(value).encode()
             mime = "application/json"

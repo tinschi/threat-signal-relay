@@ -8,12 +8,14 @@
   <link rel="icon" href="/tools/src/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/console.css">
   <link rel="stylesheet" href="/setup/wizard.css">
+  <link rel="stylesheet" href="/test.css">
+  <script defer src="/test.js"></script>
   <script defer src="/setup/wizard.js"></script>
 </head>
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.05</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.06</small></a>
       <nav aria-label="Workspace"><a href="/">Reporter</a><a href="/tools/#overview">Tactical overview</a>
         <a href="/tools/#reports">Grafana exports</a><a href="/setup/" aria-current="page">Setup</a></nav>
     </div>
@@ -147,6 +149,8 @@
                 <p>Scans require 2 ports by default. Repeated hits on one port count once per source and WAN target. This also applies to decoy probes. Verified login failures and exploit alerts have separate rules.</p>
                 <p class="callout warn" id="single-port" role="status" hidden>With a threshold of 1, a single verified scan alert or dedicated decoy connection can qualify after the five-minute wait. Check for legitimate traffic in preview.</p>
               </div>
+              <button type="button" class="test-button" id="test-draft">▷ &nbsp; Test these settings</button>
+              <p>Try synthetic events before connecting a feed. Run checks separately to verify your real sources.</p>
             </div>
 
             <div class="step" id="page4" hidden>

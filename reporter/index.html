@@ -7,12 +7,14 @@
   <title>Reporter · ThreatSignalRelay</title>
   <link rel="icon" href="/tools/src/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/console.css">
+  <link rel="stylesheet" href="/test.css">
+  <script defer src="/test.js"></script>
   <script defer src="/console.js"></script>
 </head>
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.05</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.06</small></a>
       <nav aria-label="Workspace">
         <a href="/" aria-current="page">Reporter</a><a href="/tools/#overview">Tactical overview</a>
         <a href="/tools/#reports">Grafana exports</a><a href="/setup/" id="guide">Setup</a>
@@ -22,8 +24,12 @@
   <main class="wrap">
     <div class="heading">
       <div><h1>Reporter</h1><p id="stamp">Reading local worker status…</p></div>
-      <span class="badge" id="status" role="status">Starting</span>
+      <div class="test-actions">
+        <span class="badge" id="status" role="status">Starting</span>
+        <button id="examples-open" class="test-button" type="button">▷ &nbsp; Test mode</button>
+      </div>
     </div>
+    <p id="examples-error" role="alert" hidden></p>
     <section class="notice" id="intro">
       <div><h2 id="intro-title">Connect your evidence sources</h2>
         <p id="intro-text">Start with a trusted log feed. Both destinations start in preview. No API keys required.</p></div>

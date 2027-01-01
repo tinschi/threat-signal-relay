@@ -12,6 +12,7 @@ import time
 from . import setup
 from .config import LABEL, PROVIDERS, Settings, decode, ip, load
 from .diagnostics import APPLICATIONS, diagnose, failure, inventory
+from .simulation import simulate
 
 LABELS = {f.name for f in fields(Settings) if f.name.endswith(("_host", "_job", "_app", "_interface", "_node"))}
 LABELS.add("facility")
@@ -172,6 +173,10 @@ class Wizard:
             authorize(code)
             return result
         cfg = draft(data, ticket, old)
+        if action == "simulate":
+            result = simulate(cfg)
+            authorize(code)
+            return result
         fingerprint = hashlib.sha256(repr(cfg).encode()).digest()
         if action == "check":
             self.checked = None

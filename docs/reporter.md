@@ -52,6 +52,42 @@ should use the loopback address. For a different local port, open
 state volume and local port for each independently managed WAN boundary.
 Do not mount the Docker socket.
 
+## Test mode
+
+On the reporter console, choose **Test mode** for a built-in example with
+Zeek, a dedicated SSH decoy and both destinations. This works immediately
+after `docker compose up -d --build`. The example uses its own policy even
+when the worker is already configured.
+
+To try a draft, open the private wizard and choose **Test these settings**
+on the **Evidence** step. The simulation uses your WAN mode, Zeek and Cowrie
+choices, scan minimum, daily limit and disabled destinations. It substitutes
+fictional addresses and sensor labels. A comparison only changes the view.
+Close the panel to return to the original draft.
+
+Choose a scenario, then click any timestamp or use **Next step**.
+Times are minutes and seconds after the first observation. These outcomes
+assume the built-in policy and the two-port minimum.
+
+| Scenario | What to look for |
+| --- | --- |
+| Scan followed by failed logins | At 01:30 two failures have arrived. At 02:00 the third failure replaces the scan. At 05:00 the total remains one report. |
+| Repeated alerts on one port | Two alerts count as one port. Compare minimums of 1 and 2 at 05:00. |
+| Scan across two ports | A scan qualifies at 05:00. The next poll suppresses the duplicate. |
+| Firewall blocks the first SYN | DShield receives a simulated packet. AbuseIPDB lacks a handshake. |
+| Alerts without a complete handshake | The alerts cannot qualify for AbuseIPDB. |
+| Unowned WAN destination | Both destinations reject evidence outside the WAN boundary. |
+
+The simulator passes generated records through the reporter's label filter,
+evidence rules, request builders and duplicate checks. Every case uses an
+empty in-memory ledger and a local stand-in for both providers. It cannot
+read provider keys, send submissions, populate the worker's queue or authorize
+a save. A running worker continues on its own schedule.
+
+Use **Run checks** separately for feed connectivity, actual labels, timestamps
+and WAN evidence. Review your exclusions and verify provider acceptance
+separately. The simulator cannot test either against fictional data.
+
 ## Source checks
 
 The private link is a temporary operator credential. Never send it to the

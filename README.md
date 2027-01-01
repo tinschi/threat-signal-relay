@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.05** is a self-hosted reporter for **AbuseIPDB** and
+**ThreatSignalRelay (TSR) 0.06** is a self-hosted reporter for **AbuseIPDB** and
 **SANS DShield**. Review evidence, see why a submission is held and enable
 each destination separately. Both start in **preview**. No API keys are needed
 to get started. Grafana and GeoLite2 are optional.
@@ -17,6 +17,12 @@ Extract the project on a host with Docker Compose v2. From the project directory
 docker compose up -d --build
 docker compose run --rm setup web
 ```
+
+**Want to try it first?** The first command alone starts the local console.
+Open `http://127.0.0.1:8787` and choose [Test mode](docs/reporter.md#test-mode).
+Follow a scan as new evidence arrives, compare one and two ports, and see
+what each destination would receive. All six examples run with synthetic
+events and simulated responses. No feed, keys or setup link required.
 
 Enter a trusted Loki base URL at the terminal prompt, or press Enter for a local
 file. Open the **private link** printed in your terminal. It expires in 20 minutes.

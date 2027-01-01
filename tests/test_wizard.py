@@ -175,6 +175,22 @@ class Session(unittest.TestCase):
         with self.assertRaises(Problem):
             self.call("open")
 
+    def test_simulation_never_grants_save_access_or_opens_a_real_input(self):
+        self.draft.update(scan_ports=3, source="files")
+        with patch("reporter.inputs.file_rows", side_effect=AssertionError):
+            trial = self.call("simulate")
+        self.assertEqual(trial["ports"], 3)
+        self.assertNotIn("receipt", trial)
+        with self.assertRaises(Problem):
+            self.call("save")
+        with self.assertRaises(Problem):
+            self.call("simulate", values=self.draft | {"events": []})
+        self.assertFalse((self.root / "settings.json").exists())
+        self.assertFalse((self.root / "reporter.sqlite").exists())
+        self.call("close")
+        with self.assertRaises(Problem):
+            self.call("simulate")
+
     def test_invalid_or_unapproved_fields(self):
         for value in ("file:///tmp", "http://user@example.invalid", "https://loki/?query", "https://loki/#part",
                       "http://loki:0", "https://loki/../api", "http://loki\\@example.invalid"):

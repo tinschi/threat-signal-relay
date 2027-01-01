@@ -45,6 +45,13 @@ def wizard_call(action, **params):
 
 draft = wizard_call("open")["values"]
 assert draft["scan_ports"] == 2
+trial = wizard_call("simulate", values=draft)
+assert "receipt" not in trial and trial["cowrie"] is False
+assert trial["variants"]["2"]["single"][1]["reports"] == 0
+assert trial["variants"]["1"]["single"][1]["reports"] == 1
+assert trial["variants"]["2"]["block"][0]["packets"] == 1
+assert all(value not in json.dumps(trial) for value in (SRC, DST))
+print("Draft simulation compared both thresholds without creating a save receipt or returning addresses.")
 assert len(wizard_call("inspect", values=draft)["suggestions"]) == 3
 check = wizard_call("check", values=draft)
 assert check["counts"]["abuse"] == check["counts"]["packets"] == 1

@@ -57,7 +57,7 @@ def loki_page(url, selector, start, end, get, limit=500, direction="forward"):
     return data["result"]
 
 
-def receive(cfg, now, directory=INPUT, get=request, observe=None):
+def receive(cfg, now, directory=INPUT, get=request, observe=None, *, records=None):
     selectors = cfg.streams()
     rows = {kind: [] for kind in selectors}
     count = size = 0
@@ -100,7 +100,8 @@ def receive(cfg, now, directory=INPUT, get=request, observe=None):
             span = {"wan": WINDOW + WAN_GAP, "packet": 900 * SECOND}.get(kind, WINDOW)
             scan(kind, wanted, now - span, now)
     else:
-        for labels, stamp, line in file_rows(directory):
+        source = file_rows(directory) if records is None else records
+        for labels, stamp, line in source:
             if observe:
                 observe(labels, stamp, line)
             if now - WINDOW - WAN_GAP <= stamp < now:

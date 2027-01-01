@@ -30,6 +30,7 @@
   }
 
   function reset(message = '') {
+    window.tsrTest.close();
     clearInterval(timer);
     access = '';
     receipt = session = null;
@@ -291,6 +292,14 @@
       $('next').disabled = !receipt || !!warnings;
     });
   }
+
+  $('test-draft').onclick = () => {
+    for (const step of [1, 2, 3]) if (!validate(step)) return;
+    task('Simulating…', async () => {
+      const data = await api('simulate', values());
+      if (session) window.tsrTest.open(data, true);
+    });
+  };
 
   $('wizard').oninput = e => {
     clearProblem();

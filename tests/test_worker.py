@@ -30,7 +30,7 @@ class ConsoleAccess(unittest.TestCase):
         return int(output.getvalue().split()[1])
 
     def test_local_host_required_on_all_reads(self):
-        for path in ("/status.json", "/health", "/", "/setup/", "/tools/"):
+        for path in ("/status.json", "/health", "/", "/setup/", "/tools/", "/test/examples.json"):
             for hosts in ((), ("example.invalid",), ("localhost", "localhost"), ("localhost.example.invalid",),
                           ("127.0.0.1:0",), ("[::1]:65536",), ("127.0.0.1:8787", "example.invalid")):
                 with self.subTest(path=path, hosts=hosts):

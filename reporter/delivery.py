@@ -13,7 +13,6 @@ from urllib.parse import urlencode
 from urllib.request import Request
 
 from .config import decode, ip, require
-from .inputs import request
 from .policy import DAY, ESCALATE, SECOND, WINDOW
 
 ABUSE = "https://api.abuseipdb.com/api/v2/report"
@@ -55,7 +54,7 @@ def dshield_request(packets, credentials):
     signature = base64.b64encode(digest).decode()
     auth = f"ISC-HMAC-SHA256 Credentials={signature} Userid={user} Nonce={nonce}"
     body = json.dumps(dict(type="firewall", logs=packets, authheader=auth), separators=(",", ":")).encode()
-    return Request(DSHIELD, data=body, headers={"Content-Type": "application/json", "User-Agent": "ThreatSignalRelay/0.05",
+    return Request(DSHIELD, data=body, headers={"Content-Type": "application/json", "User-Agent": "ThreatSignalRelay/0.06",
                                                 "X-ISC-Authorization": auth, "X-ISC-LogType": "firewall"})
 
 
@@ -129,7 +128,7 @@ def transmit(req, send, source=None):
         return "uncertain", 300 * SECOND
 
 
-def process(db, cfg, review, now, secrets, send=request):
+def process(db, cfg, review, now, secrets, send):
     """Only trusted, freshly reviewed data reaches this boundary. Preview never queues."""
     reasons = review.reasons
     with db:

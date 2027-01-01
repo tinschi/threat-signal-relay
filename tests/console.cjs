@@ -45,6 +45,7 @@ async function run() {
     await page.getByText('Setup required').waitFor();
     assert.equal(await page.getByText('Preview', { exact: true }).count(), 2);
     if (process.env.TSR_CAPTURE) await page.screenshot({path: path.join(process.env.TSR_CAPTURE, 'reporter.png')});
+    await exerciseExamples(page, host);
     await page.click('#start');
     await page.waitForSelector('#unlock');
     await page.fill('#code', 'invalid');
@@ -80,6 +81,50 @@ async function run() {
     }
     if (directory) fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
   }
+}
+
+async function exerciseExamples(page, host) {
+  const text = sel => page.locator(sel).innerText();
+  await page.click('#examples-open');
+  await page.waitForSelector('#test-mode[open]', {timeout: 5000});
+  assert.match(await text('#test-profile'), /EXAMPLE POLICY/);
+  assert.match(await text('#test-abuse'), /Categories 18, 22/);
+  assert.match(await text('#test-total'), /reports 1/);
+  if (process.env.TSR_CAPTURE) await page.screenshot({path:path.join(process.env.TSR_CAPTURE, 'test-logins.png')});
+  await page.click('#test-prev');
+  assert.match(await text('#test-abuse'), /Waiting for stronger/);
+  assert.deepEqual(await page.locator('#test-evidence b').allTextContents(), ['2','2','2','0']);
+  await page.click('#test-next');
+  await page.click('#test-next');
+  assert.match(await text('#test-abuse'), /Duplicate suppressed/);
+  await page.click('#test-next');
+  assert.match(await text('#test-total'), /00:30.*reports 0/);
+  await page.selectOption('#test-case', 'single');
+  assert.match(await text('#test-abuse'), /Below scan threshold/);
+  await page.click('#test-ports button[value="1"]');
+  assert.match(await text('#test-abuse'), /Category 14/);
+  await page.click('#test-ports button[value="2"]');
+  await page.selectOption('#test-case', 'scan');
+  assert.match(await text('#test-abuse'), /Category 14/);
+  await page.selectOption('#test-case', 'incomplete');
+  assert.match(await text('#test-abuse'), /Handshake missing/);
+  await page.selectOption('#test-case', 'ownership');
+  assert.match(await text('#test-sans'), /Packet excluded/);
+  await page.selectOption('#test-case', 'block');
+  assert.match(await text('#test-sans'), /Would include one packet/);
+  assert.match(await text('#test-abuse'), /No completed connection/);
+  for (const width of [820, 525, 390, 320, 1370]) {
+    await page.setViewportSize({width, height:980});
+    assert.ok(await page.locator('#test-mode').evaluate(d => d.scrollWidth <= d.clientWidth && d.offsetWidth <= innerWidth),
+      'Test mode overflows at ' + width);
+    if (width === 390 && process.env.TSR_CAPTURE) await page.screenshot({path:path.join(process.env.TSR_CAPTURE, 'test-phone.png')});
+  }
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#test-mode').isHidden());
+  const status = await (await fetch(host + '/status.json')).json();
+  assert.equal(status.state, 'setup');
+  assert.equal(status.confirmed + status.transported + status.queued, 0);
+  console.log('Six synthetic cases, time controls, threshold comparison and isolated counters passed.');
 }
 
 async function exerciseWizard(page, host, directory) {
@@ -130,6 +175,10 @@ async function exerciseWizard(page, host, directory) {
   await page.click('#next');
   await page.check('#ownership');
   await page.click('#next');
+  await page.click('#test-draft');
+  await page.waitForSelector('#test-mode[open]', {timeout:5000});
+  assert.match(await page.innerText('#test-abuse'), /Zeek required/);
+  await page.click('#test-close');
   await page.check('#zeek');
   assert.equal(await page.inputValue('#scan_ports'), '2');
   assert.ok(await page.locator('#scan_ports').isVisible());
@@ -139,6 +188,14 @@ async function exerciseWizard(page, host, directory) {
   await page.click('#next');
   assert.match(await page.innerText('#problem'), /dedicated/);
   await page.check('#ssh');
+  await page.click('#test-draft');
+  await page.waitForSelector('#test-mode[open]', {timeout:5000});
+  assert.match(await page.innerText('#test-profile'), /SETUP DRAFT/);
+  assert.match(await page.innerText('#test-abuse'), /Categories 18, 22/);
+  await page.click('#test-ports button[value="1"]');
+  await page.click('#test-close');
+  assert.equal(await page.inputValue('#scan_ports'), '2');
+  assert.ok(!fs.existsSync(path.join(directory, 'settings.json')));
   await widths();
   await page.click('#next');
   await page.getByText('No WAN snapshots', {exact:true}).waitFor();

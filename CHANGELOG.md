@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.06 — 2027-01-01
+
+### Added
+
+- Replay six synthetic reporting scenarios in the console before setup or from the wizard using draft rules.
+- Compare scan minimums, step through delayed Cowrie evidence and inspect separate AbuseIPDB and DShield decisions.
+- Exercise request construction and duplicate suppression with isolated in-memory ledgers and simulated provider responses.
+
 ## 0.05 — 2027-01-01
 
 ### Changed

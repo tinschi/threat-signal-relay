@@ -314,6 +314,8 @@ def review(cfg, streams, now, since=0, checks=None):
         if kind == "decoy connection":
             hits = [h for h in hits if h[0] >= hits[-1][0] - 120 * SECOND]
         ports = tuple(sorted({p for _, p in hits}))
+        if kind == "scan":
+            checks["scan_ports"] += len(ports)
         strong = kind == "exploit"
         if not strong:
             if len(ports) < cfg.scan_ports:

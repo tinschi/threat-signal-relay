@@ -60,5 +60,20 @@ async function refresh() {
   } catch { draw({ state: 'paused' }); }
   setTimeout(refresh, 15000);
 }
+el('examples-open').onclick = async () => {
+  const button = el('examples-open');
+  button.disabled = true;
+  el('examples-error').hidden = true;
+  try {
+    const res = await fetch('/test/examples.json', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error();
+    window.tsrTest.open(await res.json(), false);
+  } catch {
+    put('examples-error', 'Cannot load the examples. Check the local reporter and try again.');
+    el('examples-error').hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+};
 if (location.hash === '#setup') el('setup').open = true;
 refresh();
