@@ -2,7 +2,7 @@
 FROM python:3.13-slim-bookworm
 WORKDIR /opt/tsr
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TSR_BIND=all TSR_STATE=/var/lib/tsr TSR_INPUT=/var/lib/tsr-input
-RUN mkdir -p /var/lib/tsr /var/lib/tsr-input && chown 10001:10001 /var/lib/tsr && chmod 700 /var/lib/tsr
+RUN mkdir -p /var/lib/tsr /var/lib/tsr-input /collected && chown 10001:10001 /var/lib/tsr /var/lib/tsr-input /collected && chmod 700 /var/lib/tsr /collected
 COPY VERSION LICENSE index.html ./
 COPY src/ src/
 COPY reporter/ reporter/

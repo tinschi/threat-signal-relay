@@ -446,12 +446,12 @@ class Terminal(unittest.TestCase):
     def test_guided_setup_retries_only_the_invalid_field(self):
         answers = ["y", "file:///tmp", "http://loki:3100", "", "bad host", "edge", "outside", "",
                    "192.0.2.1", DST, "192.0.2.2/24", "192.0.2.0/24", "y", "probe", "capture", "external",
-                   "y", "decoy", "22,22", "80", "22", "0", "65536", "1", "y"]
+                   "y", "decoy", "22,22", "80", "22", "none", "0", "65536", "1", "y"]
         with patch("builtins.input", side_effect=answers) as prompts:
             wizard()
         self.assertEqual(prompts.call_count, len(answers))
         self.assertEqual(load(), replace(SINGLE, source="loki", loki="http://loki:3100", exclusions=("192.0.2.0/24",),
-                                         auth_host="decoy", decoy_ports=(22,)))
+                                         auth_host="decoy", auth_ports=(22,)))
         self.assertIn("single verified scan", self.output.getvalue())
         with patch("builtins.input", side_effect=["not a url", "-"]) as prompts:
             grant()
@@ -462,11 +462,11 @@ class Terminal(unittest.TestCase):
             old = replace(LIVE, **{provider: "off"})
             store("settings.json", asdict(old))
             store("dshield.key", {"key": "mock-only"})
-            with patch("builtins.input", side_effect=[""] * 13 + ["n"]):
+            with patch("builtins.input", side_effect=[""] * 14 + ["n"]):
                 wizard(old)
             self.assertEqual(load(), old)
             self.assertTrue((self.root / "dshield.key").exists())
-            with patch("builtins.input", side_effect=[""] * 14):
+            with patch("builtins.input", side_effect=[""] * 15):
                 wizard(old)
             self.assertEqual(load(), replace(SINGLE, **{provider: "off"}))
             self.assertFalse((self.root / "dshield.key").exists())

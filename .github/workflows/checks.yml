@@ -43,8 +43,9 @@ jobs:
           docker compose up --wait --build --wait-timeout 90
           node tests/console.cjs --compose
           python3 tests/compose_preview.py
+          python3 tests/collector_stack.py
       - name: Remove disposable test volumes
         if: always()
-        run: docker compose down -v
+        run: docker compose -f compose.yaml -f compose.collector.yaml down -v
       - name: Exercise Grafana, Alloy and Loki with synthetic data
         run: node tests/stack.cjs

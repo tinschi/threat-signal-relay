@@ -20,12 +20,14 @@ DUMMY = {"abuseipdb": {"key": "simulation"}, "dshield": {"key": "simulation", "u
 def profile(draft):
     """Project only policy choices onto fictional sensors, addresses and destinations."""
     zeek = draft is None or bool(draft.zeek_host)
-    decoys = draft.decoy_ports if draft else (22,)
+    auth_ports = draft.auth_ports if draft else (22,)
     dynamic = draft is None or not draft.wan_addresses
     return Settings(firewall_host="example", wan_interface="wan0", wan_addresses=() if dynamic else (TARGET,),
                     zeek_host="sensor" if zeek else "", zeek_node="probe" if zeek else "",
-                    zeek_interface="tap" if zeek else "", auth_host="decoy" if decoys else "",
-                    decoy_ports=decoys, scan_ports=draft.scan_ports if draft else Settings.scan_ports,
+                    zeek_interface="tap" if zeek else "", auth_host="decoy" if auth_ports else "",
+                    auth_ports=auth_ports, decoy_ports=draft.decoy_ports if draft else (),
+                    sensor_ports=draft.sensor_ports if draft else {},
+                    scan_ports=draft.scan_ports if draft else Settings.scan_ports,
                     daily_limit=draft.daily_limit if draft else Settings.daily_limit,
                     abuseipdb="off" if draft and draft.abuseipdb == "off" else ("report" if zeek else "preview"),
                     dshield="off" if draft and draft.dshield == "off" else "report")
@@ -59,6 +61,10 @@ def events(cfg, case, elapsed, service):
                 "history": "ShADadFf" if complete else "S", "conn_state": "SF" if complete else "S0",
                 "missed_bytes": 0, "capture_node": "probe", "capture_interface": "tap"}
         yield from row("flow", i + 12, flow)
+        for name, assigned in cfg.sensor_ports.items():
+            if dport in assigned:
+                yield from row("sensor_" + name, i, dict(v=1, ts=timestamp(i), ip=SOURCE, kind="observation",
+                                                         sport=50001 + i, dport=dport))
         alert = (f"[1:100:1] ET SCAN Synthetic [Classification: Test] [Priority: 2] "
                  f"{{TCP}} [{SOURCE}]:{50001 + i} -> [{target}]:{dport}")
         yield from row("alert", i, alert)
@@ -153,7 +159,7 @@ def replay(cfg, case, service):
 def simulate(draft=None):
     """Run a bounded set of scenarios, with no operator-controlled input records."""
     cfg = profile(draft)
-    service = 22 if 22 in cfg.decoy_ports or not cfg.decoy_ports else 23
+    service = 22 if 22 in cfg.auth_ports or not cfg.auth_ports else 23
     cases = ("logins", "single", "scan", "block", "incomplete", "ownership")
     variants = {}
     for minimum in sorted({1, 2, cfg.scan_ports}):

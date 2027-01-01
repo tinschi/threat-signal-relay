@@ -68,6 +68,12 @@ async function run() {
     await Promise.all([ready(grafana, '/api/health'), ready(loki, '/ready')]);
     execFileSync(process.env.TSR_PYTHON || 'python3', [path.join(__dirname, 'loki_wizard.py'), loki],
       { stdio: ['ignore', 'inherit', 'inherit'] });
+    const config = file('tsr-evidence.alloy', execFileSync(process.env.TSR_PYTHON || 'python3',
+      ['-c', 'from reporter.kit import ALLOY; print(ALLOY)']));
+    docker('run', '--rm', '--network', 'none', '-e', 'TSR_EVIDENCE_FILE=/tmp/evidence.jsonl',
+      '-e', 'TSR_LOKI_PUSH_URL=http://loki:3100/loki/api/v1/push', ...bind(config, '/etc/tsr/evidence.alloy'),
+      'grafana/alloy:v1.13.1', 'validate', '/etc/tsr/evidence.alloy');
+    console.log('The generated reporter evidence configuration passed Alloy validation.');
     const records = rows.slice(0, 20).reverse().map(e => JSON.stringify(reports.record(e)));
     const sample = file('demo.jsonl', records.join('\n') + '\n');
     start('alloy', '-e', 'TSR_LOG_FILE=/etc/tsr/demo.jsonl', '-e', 'TSR_LOKI_PUSH_URL=http://loki:3100/loki/api/v1/push',

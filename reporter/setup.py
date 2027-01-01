@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from .config import LABEL, STATE, PROVIDERS, Settings, decode, ip, load, loki_url, port, require
+from .config import LABEL, STATE, PROVIDERS, SENSORS, Settings, decode, ip, load, loki_url, port, require
 
 ACCESS = "setup-access.json"
 ACCESS_SECONDS = 1200
@@ -149,6 +149,20 @@ def decoys(text):
     return ports
 
 
+def assignments(text, auth_ports):
+    seen, groups = set(), {}
+    for spec in [] if text == "none" else text.split():
+        name, sep, values = spec.partition("=")
+        require(sep and name in ("zeek", *SENSORS) and name not in groups)
+        ports = tuple(port(p) for p in items(values))
+        require(len(set(ports)) == len(ports) and not seen.intersection(ports))
+        require(not set(auth_ports).intersection(ports) or name in ("zeek", "cowrie", "tpot"))
+        groups[name] = ports
+        seen.update(ports)
+    require(len(seen.union(auth_ports)) <= 256)
+    return groups.pop("zeek", ()), groups
+
+
 def wizard(old=None):
     original = asdict(old) if old else {}
     get = lambda key, fallback="": original.get(key, fallback)
@@ -178,10 +192,17 @@ def wizard(old=None):
     auth_host, ports = "", ()
     if use_zeek and yes("Use an existing sanitized Cowrie feed on dedicated decoy ports", bool(get("auth_host"))):
         auth_host = label_value("Sanitized feed hostname label", get("auth_host"))
-        ports = checked("Dedicated WAN decoy ports only", ",".join(map(str, get("decoy_ports", ()))), decoys,
+        ports = checked("Dedicated authentication ports", ",".join(map(str, get("auth_ports", ()))), decoys,
                         "Enter 22, 23 or 22,23. Only select dedicated decoys.")
     scan_ports = get("scan_ports", Settings.scan_ports)
+    general, sensors = (), {}
     if use_zeek:
+        current = {"zeek": get("decoy_ports", ()), **get("sensor_ports", {})}
+        current = " ".join(name + "=" + ",".join(map(str, ps)) for name, ps in current.items() if ps)
+        print("Dedicated TCP decoys only. Use zeek=8080 for any honeypot or require matching logs from")
+        print(", ".join(SENSORS) + ". Example: cowrie=22,23 opencanary=8080")
+        general, sensors = checked("Optional decoy assignments", current or "none", lambda text: assignments(text, ports),
+                                   "Use unique dedicated ports. Only Cowrie or T-Pot can also supply failed logins.")
         print("Repeated hits on one port count once per source and WAN target. Login and exploit rules are separate.")
         scan_ports = checked("Minimum distinct destination ports for scans and decoy probes", str(scan_ports),
                              port, "Enter a whole number from 1 to 65535. The default is 2.")
@@ -193,11 +214,13 @@ def wizard(old=None):
                                      firewall_host=host, wan_interface=iface, facility=facility,
                                      wan_addresses=fixed, exclusions=exclusions, zeek_host=zeek_host,
                                      zeek_node=zeek_node, zeek_interface=zeek_interface,
-                                     auth_host=auth_host, decoy_ports=ports, scan_ports=scan_ports) | modes))
+                                     auth_host=auth_host, auth_ports=ports, decoy_ports=general, sensor_ports=sensors,
+                                     scan_ports=scan_ports) | modes))
     print("Input", cfg.source, "· WAN", "fixed" if fixed else "dynamic", "· exclusions", len(exclusions))
     print("Zeek", "configured" if use_zeek else "missing", "· sanitized feed", "enabled" if ports else "off")
     print("AbuseIPDB", cfg.abuseipdb, "· SANS DShield", cfg.dshield, "· daily AbuseIPDB limit", cfg.daily_limit)
     if use_zeek:
+        print("Dedicated TCP ports", len(cfg.dedicated), "· log adapters", len(cfg.sensor_ports))
         print("Minimum distinct destination ports", cfg.scan_ports)
     if old and any(getattr(old, p) == "report" for p in PROVIDERS):
         print("Saving returns active destinations to preview and removes their saved keys.")

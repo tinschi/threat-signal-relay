@@ -231,8 +231,8 @@ normalized actions alone lack the packet evidence required by this reporter.
 
 ## Optional sanitized login feed
 
-Use only a dedicated, isolated honeypot with an existing trusted one-way relay.
-No honeypot or relay is installed. Never label an ordinary SSH or Telnet service
+Use only a dedicated, isolated honeypot with a trusted one-way relay or
+the [optional collector](collector.md). Never label an ordinary SSH or Telnet service
 as a decoy. Enabling a port treats a verified unsolicited connection to it as
 weak evidence, even before a qualifying set of failed logins exists.
 

@@ -10,14 +10,15 @@ from threading import Lock
 import time
 
 from . import setup
-from .config import LABEL, PROVIDERS, Settings, decode, ip, load
+from .config import LABEL, PROVIDERS, SENSORS, Settings, decode, ip, load
 from .diagnostics import APPLICATIONS, diagnose, failure, inventory
+from .kit import kit
 from .simulation import simulate
 
 LABELS = {f.name for f in fields(Settings) if f.name.endswith(("_host", "_job", "_app", "_interface", "_node"))}
 LABELS.add("facility")
 EDITABLE = LABELS | {"source", "wan_addresses", "exclusions", "decoy_ports", "scan_ports", "daily_limit",
-                     "dynamic", "zeek", "cowrie"}
+                     "dynamic", "zeek", "cowrie", "sensor_ports", "auth_ports"}
 
 
 class Problem(Exception):
@@ -54,6 +55,8 @@ def locked(cfg):
 
 def initial(ticket, old):
     defaults = asdict(old) if old else {f.name: f.default for f in fields(Settings)}
+    if not old:
+        defaults["sensor_ports"] = {}
     if not ticket["loki"]:
         defaults["source"] = "files"
     elif not old or old.loki != ticket["loki"]:
@@ -89,9 +92,9 @@ def draft(data, ticket, old):
     values = dict(data)
     zeek, cowrie = values.pop("zeek"), values.pop("cowrie")
     if not zeek:
-        values.update(zeek_host="", zeek_node="", zeek_interface="")
+        values.update(zeek_host="", zeek_node="", zeek_interface="", sensor_ports={}, decoy_ports=[])
     if not cowrie:
-        values.update(auth_host="", decoy_ports=[])
+        values.update(auth_host="", auth_ports=[])
     if cowrie and not zeek:
         raise Problem("Set up the WAN sensor before enabling Cowrie.", field="zeek")
     for key in sorted(LABELS):
@@ -123,10 +126,25 @@ def draft(data, ticket, old):
             ipaddress.ip_network(net)
         except ValueError:
             raise Problem("Use an address or CIDR network. A subnet must start at its network address.", field="exclusions") from None
-    ports = values["decoy_ports"]
-    if cowrie and (not 1 <= len(ports) <= 2 or any(type(p) is not int or p not in (22, 23) for p in ports)
+    ports = values["auth_ports"]
+    if cowrie and (not isinstance(ports, list) or not 1 <= len(ports) <= 2 or any(type(p) is not int or p not in (22, 23) for p in ports)
                    or len(set(ports)) != len(ports)):
-        raise Problem("Select only dedicated decoy ports 22 or 23.", field="decoy_ports")
+        raise Problem("Select only dedicated authentication ports 22 or 23.", field="ssh")
+    mapping = values["sensor_ports"]
+    if not isinstance(mapping, dict) or set(mapping) - set(SENSORS):
+        raise Problem("Choose a supported sensor.", field="decoy_ports")
+    claimed = set()
+    for kind, group in [("decoy_ports", values["decoy_ports"]), *mapping.items()]:
+        if not isinstance(group, list) or (kind != "decoy_ports" and not group):
+            raise Problem("Enter a list of dedicated ports.", field=kind)
+        for n in group:
+            if type(n) is not int or not 1 <= n <= 65535 or n in claimed or len(claimed) >= 256:
+                raise Problem("Use up to 256 different TCP ports from 1 to 65535. Assign each port only once.", field=kind)
+            if n in ports and kind not in ("decoy_ports", "cowrie", "tpot"):
+                raise Problem("Only the Cowrie and T-Pot adapters support verified login failures.", field=kind)
+            claimed.add(n)
+    if len(claimed.union(ports)) > 256:
+        raise Problem("Choose up to 256 dedicated ports in total.", field="decoy_ports")
     for key, maximum in (("scan_ports", 65535), ("daily_limit", 1000)):
         if type(values[key]) is not int or not 1 <= values[key] <= maximum:
             raise Problem(f"Enter a whole number between 1 and {maximum}.", field=key)
@@ -173,6 +191,10 @@ class Wizard:
             authorize(code)
             return result
         cfg = draft(data, ticket, old)
+        if action == "collector":
+            result = kit(cfg)
+            authorize(code)
+            return result
         if action == "simulate":
             result = simulate(cfg)
             authorize(code)

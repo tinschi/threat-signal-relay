@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+services:
+  reporter:
+    volumes:
+      - collected:/var/lib/tsr-input:ro
+  collector:
+    build: .
+    image: threat-signal-relay:0.08
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    entrypoint: ["python", "-m", "reporter.collector"]
+    volumes:
+      - ./local/collector:/sources:ro
+      - collected:/collected
+volumes:
+  collected:

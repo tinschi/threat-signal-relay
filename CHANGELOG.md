@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.08 — 2027-01-01
+
+- Separate dedicated TCP ports from SSH and Telnet authentication evidence.
+- Match normalized observations from six configurable honeypot adapters to unique Zeek WAN sessions.
+- Generate a private collector plan, BSD WAN snapshot helper and Alloy configuration in setup.
+- Add an optional network-isolated collector with a read-only sensor mount and a separate output volume.
+
 ## 0.07 — 2027-01-01
 
 - Show a fixed five-minute test timeline with the final decision for each destination.

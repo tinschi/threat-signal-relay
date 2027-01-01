@@ -269,6 +269,14 @@ def diagnose(cfg, now, directory=INPUT, get=None):
         if result.reasons["Below distinct port threshold"]:
             add("info", "Below scan threshold", f"Scan or decoy evidence covered fewer than {cfg.scan_ports} distinct "
                 "destination ports for the same source and WAN target. Repeated hits on one port count once.", 3)
+        if cfg.dedicated:
+            add("info", "Dedicated decoys", quantity(len(cfg.dedicated), "TCP port") + " configured. " +
+                quantity(checks["decoy_connections"], "verified decoy connection") + " in this window.", 3)
+            for name in cfg.sensor_ports:
+                if not streams.get("sensor_" + name):
+                    add("warn", name + " feed quiet", "No sensor observations matched. Check the collector and assigned TCP ports.", 3)
+            if result.reasons["Unmatched or invalid decoy observations"]:
+                add("warn", "Decoy correlation", "Check public ports, peer addresses, timing and duplicate Zeek connections.", 3)
         if cfg.auth_host:
             if result.auth_ready:
                 add("pass", "Cowrie heartbeat", f"Ready within {HEARTBEAT // SECOND} seconds. " +
@@ -278,7 +286,7 @@ def diagnose(cfg, now, directory=INPUT, get=None):
             if result.reasons["Rejected authentication records"] or (can_verify and result.reasons["Unmatched authentication events"]):
                 add("warn", "Unusable login evidence", "Check the strict v1 schema, dedicated ports, session start and source port. Never forward credentials.", 3)
         else:
-            add("info", "Cowrie is optional", "Disabled. No decoy ports or login events will be evaluated.", 3)
+            add("info", "Login correlation off", "Dedicated decoy ports can still contribute verified connections.", 3)
     return dict(rows=rows, counts=dict(records=matched, abuse=len(result.candidates),
                                       packets=len(result.packets) if result.fresh else 0,
                                       waiting=result.reasons["Waiting five minutes for stronger evidence"]))

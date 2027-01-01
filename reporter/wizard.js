@@ -11,6 +11,9 @@
   const labels = ['firewall_job', 'firewall_host', 'wan_interface', 'facility', 'filter_app', 'wan_app',
     'alert_app', 'zeek_app', 'zeek_job', 'auth_app', 'auth_job', 'zeek_host', 'zeek_node', 'zeek_interface', 'auth_host'];
   const numbers = ['scan_ports', 'daily_limit'];
+  const sensors = ['cowrie', 'opencanary', 'heralding', 'dionaea', 'conpot', 'tpot'];
+  const sensorInput = key => key === 'cowrie' ? 'cowrie-ports' : key;
+  const parsePorts = id => $(id).value.trim() ? $(id).value.split(',').map(p => /^[0-9]{1,5}$/.test(p.trim()) ? Number(p) : 0) : [];
   const split = id => $(id).value.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
   const steps = [...document.querySelectorAll('[data-step]')];
   let access = location.hash.slice(1);
@@ -91,7 +94,7 @@
           receipt = null;
           $('next').disabled = true;
         }
-        edit(e.field, message);
+        edit(e.field === 'cowrie' ? sensorInput(e.field) : e.field, message);
       }
     } finally {
       $('workspace').inert = $('enter').disabled = false;
@@ -146,8 +149,11 @@
       $('static').checked = !v.dynamic;
       $('loki').disabled = !session.loki;
       $(v.source).checked = true;
-      $('ssh').checked = v.decoy_ports.includes(22);
-      $('telnet').checked = v.decoy_ports.includes(23);
+      $('decoy_ports').value = v.decoy_ports.join(', ');
+      for (const key of sensors) $(sensorInput(key)).value = (v.sensor_ports[key] || []).join(', ');
+      $('ssh').checked = v.auth_ports.includes(22);
+      $('telnet').checked = v.auth_ports.includes(23);
+      $('sensor-config').open = !!Object.keys(v.sensor_ports).length;
       for (const key of ['wan_addresses', 'exclusions']) $(key).value = v[key].join('\n');
       $('code').value = '';
       $('access').hidden = true;
@@ -166,11 +172,16 @@
   function values() {
     const out = { source: $('loki').checked ? 'loki' : 'files', dynamic: $('dynamic').checked,
       zeek: $('zeek').checked, cowrie: $('zeek').checked && $('cowrie').checked,
-      wan_addresses: split('wan_addresses'), exclusions: split('exclusions'), decoy_ports: [] };
+      wan_addresses: split('wan_addresses'), exclusions: split('exclusions'), decoy_ports: parsePorts('decoy_ports'),
+      auth_ports: [], sensor_ports: {} };
+    for (const key of sensors) {
+      const ports = parsePorts(sensorInput(key));
+      if (ports.length) out.sensor_ports[key] = ports;
+    }
     for (const key of labels) out[key] = $(key).value.trim();
     for (const key of numbers) out[key] = $(key).valueAsNumber;
-    if ($('ssh').checked) out.decoy_ports.push(22);
-    if ($('telnet').checked) out.decoy_ports.push(23);
+    if ($('ssh').checked) out.auth_ports.push(22);
+    if ($('telnet').checked) out.auth_ports.push(23);
     return out;
   }
 
@@ -293,6 +304,18 @@
     });
   }
 
+  $('kit').onclick = () => {
+    for (const step of [1, 2, 3]) if (!validate(step)) return;
+    task('Preparing…', async () => {
+      const {archive} = await api('collector', values());
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(archive), c => c.charCodeAt(0))],
+        { type: 'application/zip' }));
+      link.download = 'tsr-private-collector.zip';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    });
+  };
   $('test-draft').onclick = () => {
     for (const step of [1, 2, 3]) if (!validate(step)) return;
     task('Simulating…', async () => {

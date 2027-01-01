@@ -183,6 +183,20 @@ async function exerciseWizard(page, host, directory) {
   await page.click('#next');
   assert.match(await page.innerText('#problem'), /dedicated/);
   await page.check('#ssh');
+  await page.locator('#sensor-config summary').click();
+  await page.fill('#decoy_ports', '8080');
+  await page.fill('#cowrie-ports', '22');
+  await page.fill('#opencanary', '8080');
+  await page.click('#kit');
+  await page.waitForSelector('#opencanary[aria-invalid=true]', {timeout: 5000});
+  await page.fill('#opencanary', '8888');
+  await page.fill('#conpot', '502');
+  const [kit] = await Promise.all([page.waitForEvent('download', {timeout:5000}), page.click('#kit')]);
+  assert.equal(kit.suggestedFilename(), 'tsr-private-collector.zip');
+  assert.equal(fs.readFileSync(await kit.path()).subarray(0, 2).toString(), 'PK');
+  await kit.delete();
+  await widths();
+  await screenshot('wizard-honeypots');
   await page.click('#test-draft');
   await page.waitForSelector('#test-mode[open]', {timeout:5000});
   assert.match(await page.innerText('#test-profile'), /SETUP DRAFT/);
@@ -190,6 +204,8 @@ async function exerciseWizard(page, host, directory) {
   await page.click('#test-ports button[value="1"]');
   await page.click('#test-close');
   assert.equal(await page.inputValue('#scan_ports'), '2');
+  for (const id of ['cowrie-ports', 'opencanary', 'conpot']) await page.fill('#' + id, '');
+  await page.locator('#sensor-config summary').click();
   assert.ok(!fs.existsSync(path.join(directory, 'settings.json')));
   await widths();
   await page.click('#next');
@@ -235,6 +251,8 @@ async function exerciseWizard(page, host, directory) {
   assert.equal(saved.dshield, 'preview');
   assert.equal(saved.auth_host, '');
   assert.equal(saved.scan_ports, 1);
+  assert.deepEqual(saved.decoy_ports, [8080]);
+  assert.deepEqual(saved.auth_ports, []);
   await page.goto(host + '/setup/');
   await page.fill('#code', first);
   await page.click('#enter');

@@ -27,7 +27,7 @@ with Path("local/input/events.jsonl").open("x", encoding="utf-8") as output:
     for kind, records in scan_pair(ts).items():
         for at, line in records:
             print(json.dumps(dict(time_ns=at, labels=BASE.streams()[kind], line=line)), file=output)
-answers = ["n", "", "edge", "outside", "", DST, "", "y", "probe", "capture", "external", "n", "", "y"]
+answers = ["n", "", "edge", "outside", "", DST, "", "y", "probe", "capture", "external", "n", "", "", "y"]
 subprocess.run(["docker", "compose", "run", "--rm", "-T", "--entrypoint", "python", "setup",
                 "-c", "from reporter.setup import wizard; wizard()"], input="\n".join(answers) + "\n",
                text=True, check=True, stdout=subprocess.DEVNULL)

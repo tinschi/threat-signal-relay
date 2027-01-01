@@ -186,7 +186,7 @@ def parse_auth(line, seen, now, since, cfg):
         require(set(row) == {"v", "ts", "kind", "id", "session_start", "ip", "sport", "dport"})
         require(row["kind"] == "login_failed" and isinstance(row["id"], str) and re.fullmatch("[0-9a-f]{64}", row["id"]))
         require(type(row["sport"]) is int and port(row["sport"]))
-        require(type(row["dport"]) is int and row["dport"] in cfg.decoy_ports)
+        require(type(row["dport"]) is int and row["dport"] in cfg.auth_ports)
         start = row["session_start"]
         require(type(start) is int and since <= start <= at and at - start <= 3600 * SECOND)
         row["ip"] = str(ip(row["ip"]))
@@ -263,11 +263,34 @@ def review(cfg, streams, now, since=0, checks=None):
         require(f.uid not in by_uid or by_uid[f.uid] == f)
         by_uid[f.uid] = f
         flows[(f.src, f.sport, f.dst, f.dport)].add(f)
+    dedicated = cfg.dedicated
+    bound = {p for ports in cfg.sensor_ports.values() for p in ports}
     for f in by_uid.values():
         checks["owned_flows"] += 1
-        if f.dport in cfg.decoy_ports:
+        if f.dport in dedicated:
             sessions[(f.src, f.sport, f.dport)].append(f)
+    verified = set()
+    for name, assigned in cfg.sensor_ports.items():
+        for seen, line in streams.get("sensor_" + name, []):
+            try:
+                row = decode(line)
+                require(isinstance(row, dict) and set(row) == {"v", "kind", "ip", "ts", "sport", "dport"})
+                require(type(row["v"]) is int and row["v"] == 1 and row["kind"] == "observation")
+                at = row["ts"]
+                require(type(at) is int and cutoff <= at <= now and abs(seen - at) <= 2 * SECOND)
+                require(type(row["dport"]) is int and row["dport"] in assigned and type(row["sport"]) is int)
+                key = (str(ip(row["ip"])), port(row["sport"]), row["dport"])
+                matched = [f for f in sessions.get(key, ()) if f.start - SECOND <= at <= f.end + SECOND]
+                require(len(matched) == 1 and wan.allows(key[0], matched[0].dst, at))
+                verified.add(matched[0].uid)
+            except BAD_ROW:
+                reasons["Unmatched or invalid decoy observations"] += 1
+    for f in by_uid.values():
+        if f.dport in dedicated and (f.dport not in bound or f.uid in verified):
+            checks["decoy_connections"] += 1
             groups[(f.src, f.dst, "decoy connection", 0)].append((f.start, f.dport))
+        elif f.dport in bound:
+            reasons["Awaiting matching decoy observation"] += 1
 
     for at, line in set(streams.get("alert", [])):
         if not cutoff <= at <= now - 10 * SECOND:
@@ -308,7 +331,8 @@ def review(cfg, streams, now, since=0, checks=None):
         start, at = entry["session_start"], entry["ts"]
         matches = [f for f in sessions.get(key, ()) if start - 5 * SECOND <= f.start <= start + 2 * SECOND
                    and f.end >= at - 2 * SECOND and f.start <= at]
-        if len(matches) != 1 or not wan.allows(key[0], matches[0].dst, at):
+        if (len(matches) != 1 or not wan.allows(key[0], matches[0].dst, at)
+                or (key[2] in bound and matches[0].uid not in verified)):
             reasons["Unmatched authentication events"] += 1
             continue
         auth_groups[(key[0], matches[0].dst, key[2])].append(at)
@@ -328,7 +352,7 @@ def review(cfg, streams, now, since=0, checks=None):
             if len(ports) < cfg.scan_ports:
                 reasons["Below distinct port threshold"] += 1
                 continue
-            if set(ports).intersection(cfg.decoy_ports):
+            if set(ports).intersection(cfg.auth_ports):
                 watch.add(src)
         eligible.append(Candidate(src, kind, 3 if strong else 1, (15,) if strong else (14,),
                                   ports, hits[0][0], hits[-1][0], len(hits), sid))

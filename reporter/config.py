@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Configuration is local. No secrets or personal identifiers in the source tree."""
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 import ipaddress
 import json
 import os
@@ -12,6 +12,7 @@ STATE = Path(os.environ.get("TSR_STATE", "local/state"))
 INPUT = Path(os.environ.get("TSR_INPUT", "local/input"))
 MODES = ("off", "preview", "report")
 PROVIDERS = ("abuseipdb", "dshield")
+SENSORS = ("cowrie", "opencanary", "heralding", "dionaea", "conpot", "tpot")
 LABEL = re.compile(r"[a-zA-Z0-9_.:-]{1,128}")
 
 
@@ -73,6 +74,8 @@ class Settings:
     auth_host: str = ""
     auth_job: str = "cowrie-auth"
     decoy_ports: tuple = ()
+    auth_ports: tuple = ()
+    sensor_ports: dict = field(default_factory=dict)
     scan_ports: int = 2
     daily_limit: int = 100
     abuseipdb: str = "preview"
@@ -100,7 +103,7 @@ class Settings:
         require(len({self.filter_app, self.alert_app, self.zeek_app, self.wan_app, self.auth_app}) == 5)
         require(type(self.daily_limit) is int and 1 <= self.daily_limit <= 1000)
         require(type(self.scan_ports) is int and 1 <= self.scan_ports <= 65535)
-        for key in ("wan_addresses", "exclusions", "decoy_ports"):
+        for key in ("wan_addresses", "exclusions", "decoy_ports", "auth_ports"):
             values = getattr(self, key)
             require(isinstance(values, (tuple, list)) and len(values) <= 256)
             object.__setattr__(self, key, tuple(values))
@@ -110,9 +113,33 @@ class Settings:
         for addr in self.exclusions:
             require(isinstance(addr, str))
             ipaddress.ip_network(addr)
+        # Up to 0.07 the dedicated list doubled as the authenticated port list.
+        if self.auth_host and not self.auth_ports:
+            object.__setattr__(self, "auth_ports", tuple(n for n in self.decoy_ports if n in (22, 23)))
+        require(bool(self.auth_host) == bool(self.auth_ports))
+        require(all(type(p) is int and p in (22, 23) for p in self.auth_ports))
+        require(len(self.auth_ports) == len(set(self.auth_ports)))
+        require(isinstance(self.sensor_ports, dict) and set(self.sensor_ports) <= set(SENSORS))
+        grouped = {}
+        claimed = set()
+        for name in sorted(self.sensor_ports):
+            ports = self.sensor_ports[name]
+            require(isinstance(ports, (list, tuple)) and 1 <= len(ports) <= 256)
+            grouped[name] = tuple(ports)
+            for n in ports:
+                require(type(n) is int and port(n) not in claimed)
+                claimed.add(n)
+        object.__setattr__(self, "sensor_ports", grouped)
         for n in self.decoy_ports:
-            require(type(n) is int and port(n) in (22, 23))
-        require(bool(self.auth_host) == bool(self.decoy_ports))
+            require(type(n) is int and port(n) not in claimed)
+            claimed.add(n)
+        require(len(self.dedicated) <= 256 and (self.zeek_host or not self.dedicated))
+        require(all(not (set(ports) & set(self.auth_ports)) or name in ("cowrie", "tpot")
+                    for name, ports in grouped.items()))
+
+    @property
+    def dedicated(self):
+        return frozenset(self.decoy_ports + self.auth_ports).union(*self.sensor_ports.values())
 
     def streams(self):
         def firewall(app):
@@ -127,6 +154,8 @@ class Settings:
             result["flow"] = dict(job=self.zeek_job, application=self.zeek_app, hostname=self.zeek_host)
             if self.auth_host:
                 result["auth"] = dict(job=self.auth_job, application=self.auth_app, hostname=self.auth_host)
+            for name in self.sensor_ports:
+                result["sensor_" + name] = dict(job="tsr-decoys", application="observation", hostname=name)
         return result
 
 

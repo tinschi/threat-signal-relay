@@ -55,7 +55,7 @@ class Examples(unittest.TestCase):
         self.assertEqual(data["block"][0]["packets"], 1)
         off = simulate(replace(AUTH, dshield="off", abuseipdb="off"))["variants"][2]
         self.assertTrue(all(f["reports"] == f["packets"] == 0 for frames in off.values() for f in frames))
-        telnet = simulate(replace(AUTH, decoy_ports=(23,), scan_ports=5))
+        telnet = simulate(replace(AUTH, decoy_ports=(23,), auth_ports=(23,), scan_ports=5))
         self.assertEqual(telnet["ports"], 5)
         self.assertEqual(telnet["service"], 23)
         self.assertEqual(telnet["variants"][5]["scan"][1]["reports"], 0)

@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.07** is a self-hosted reporter for **AbuseIPDB** and
+**ThreatSignalRelay (TSR) 0.08** is a self-hosted reporter for **AbuseIPDB** and
 **SANS DShield**. Review evidence, see why a submission is held and enable
 each destination separately. Both start in **preview**. No API keys are needed
 to get started. Grafana and GeoLite2 are optional.
@@ -45,6 +45,8 @@ A firewall that drops the initial SYN protects the service. That event may
 qualify for DShield. It cannot provide the completed handshake TSR requires
 for AbuseIPDB. An isolated decoy can supply additional evidence. No honeypot
 is installed by this project. The optional sanitized Cowrie input is off by default.
+The [honeypot collector](docs/collector.md) supports Cowrie, OpenCanary, Heralding,
+Dionaea, Conpot and T-Pot. Other TCP decoys can use dedicated Zeek-only ports.
 
 New setups require **two distinct destination ports** for a scan from one
 source to one WAN target. Repeated hits on the same port count once. Change
