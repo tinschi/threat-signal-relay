@@ -55,3 +55,23 @@ node tests/check-project.cjs
   separate from CI results. Record regressions and upgrade notes.
 - For a local dry run, use `python bin/release.py` from a clean checkout.
   Only the workflow publishes. Generated files stay in `dist/`.
+
+## Project website
+
+Use the same Chromium and Playwright environment as the
+[checks workflow](.github/workflows/checks.yml) with the reporter's test
+port available on loopback. Run `node bin/site.cjs` followed by
+`node tests/site.cjs` from the repository root. Set `TSR_PYTHON` to select
+your Python 3.12+ executable and `TSR_CHROME` for an installed Chromium.
+
+The build runs the isolated console tests, renders new screenshots with
+synthetic inputs and generates the demo from the real policy simulator.
+FAQ entries come from the README and release summaries from the changelog.
+The [site test](tests/site.cjs) checks the exact file list, installation
+commands, interactive examples, mobile layout and local links.
+
+After checking a release and its public downloads, publish only the tested
+contents of `dist/pages/` to the root of the `gh-pages` branch. Inspect all
+screenshots before publication. Keep the offline workspace, private logs
+and everything else in `dist/` outside the site. Forks must change the
+project URLs in [the builder](bin/site.cjs) and adapt the site test.

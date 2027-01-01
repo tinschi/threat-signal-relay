@@ -317,6 +317,12 @@ async function exerciseWizard(page, host, directory) {
   await page.getByText('Use outside', {exact:true}).waitFor();
   assert.doesNotMatch(await page.innerText('#folder-files'), /3000::|private/);
   await screenshot('wizard-folder');
+  if (process.argv.includes('--site') && !process.argv.includes('--compose')) {
+    assert.ok(!page.url().includes('#'));
+    assert.equal(await page.inputValue('#code'), '');
+    assert.equal(await page.locator('#access').isVisible(), false);
+    await page.screenshot({path: path.join(__dirname, '../dist/pages/setup.png'), fullPage:true});
+  }
   await page.fill('#wan_interface', '');
   await page.click('#folder-apply');
   assert.equal(await page.inputValue('#wan_interface'), 'outside');

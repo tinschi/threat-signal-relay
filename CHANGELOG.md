@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.14 — 2027-01-02
+
+- Try six synthetic reporting scenarios in the browser and compare one-port and two-port decisions.
+- Add a public project site with Docker instructions, screenshots, the LCARS report, FAQ and versioned downloads.
+- Build the examples from the reporter simulation and the FAQ from the README. Check the static site at desktop and mobile widths.
+
 ## 0.13 — 2027-01-01
 
 - Explain how to report firewall and honeypot evidence, reduce false reports and compare the two destinations.

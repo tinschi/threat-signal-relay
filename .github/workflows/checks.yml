@@ -20,7 +20,7 @@ jobs:
           persist-credentials: false
       - name: Check source, privacy and offline behavior
         run: |
-          for f in src/*.js bin/*.js reporter/*.js tests/*.js tests/*.cjs; do node --check "$f"; done
+          for f in src/*.js bin/*.js bin/*.cjs reporter/*.js site/*.js tests/*.js tests/*.cjs; do node --check "$f"; done
           node tests/check-project.cjs
           node --test tests/core.test.js
           node --test tests/geo.test.js
@@ -33,7 +33,8 @@ jobs:
           echo "TSR_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Exercise local imports and downloads
         run: |
-          node tests/console.cjs
+          node bin/site.cjs
+          node tests/site.cjs
           node tests/browser.cjs
           node tests/browser.cjs "dist/ThreatSignalRelay-$(cat VERSION).html"
           node tests/offline.cjs
