@@ -232,8 +232,8 @@ open the previous release in a clean browser profile.
 
 ## Acknowledgments
 
-I could not have built ThreatSignalRelay without the help of **ChatGPT 6.2 Sol**
-and **Codex 6.3 Astra**.
+I could not have built ThreatSignalRelay without the help of ChatGPT 6.2 Sol
+and Codex 6.3 Astra.
 
 ## License
 
