@@ -82,19 +82,28 @@ async function run() {
 
     browser = await chromium.launch({ executablePath: process.env.TSR_CHROME || undefined });
     const page = await browser.newPage({ viewport: { width: 1460, height: 1850 } });
-    let boundaries = false;
-    page.on('response', r => { if (r.url().endsWith('/maps/countries.geojson') && r.ok()) boundaries = true; });
     await page.route('**/*', route => {
       if (new URL(route.request().url()).origin === grafana) return route.continue();
       return route.abort();
     });
-    await page.goto(grafana + '/d/tsr-test/tsr-test?theme=dark');
+    // The map canvas and country table can both render before the boundary layer arrives.
+    const [boundaries] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.origin === grafana && url.pathname.endsWith('/maps/countries.geojson');
+      }, { timeout: 45000 }),
+      page.goto(grafana + '/d/tsr-test/tsr-test?theme=dark')
+    ]);
+    assert.ok(boundaries.ok(), 'Grafana country boundaries returned HTTP ' + boundaries.status());
+    const regionData = await boundaries.json();
+    assert.equal(regionData.type, 'FeatureCollection');
+    assert.ok(Array.isArray(regionData.features) && regionData.features.length > 100,
+      'Expected the bundled country boundaries from Grafana.');
     await page.getByText(/^2,?037$/).first().waitFor({ timeout: 45000 });
     await page.getByText(/pfSense/).first().waitFor({ timeout: 20000 });
     await page.locator('.ol-viewport canvas').first().waitFor({ timeout: 20000 });
     await page.getByText('United States', { exact: true }).first().waitFor({ timeout: 20000 });
     await page.waitForLoadState('domcontentloaded');
-    assert.ok(boundaries, 'Grafana did not load its own country boundaries.');
     console.log('Grafana rendered the LCARS dashboard, Geomap, country ranking and firewall table.');
 
     async function query(target) {
