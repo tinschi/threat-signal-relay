@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.13 — 2027-01-01
+
+- Explain how to report firewall and honeypot evidence, reduce false reports and compare the two destinations.
+- Add the CI badge, a contribution guide, a security policy and a privacy-preserving field test template.
+- Reconstruct the test history from successful runs on tagged commits. Package tested previews with an offline dashboard and checksums.
+
 ## 0.12 — 2027-01-01
 
 - Add an optional network-isolated log reader for each WAN. Read filterlog, Zeek JSON, Suricata EVE and supported decoy logs from a private folder.

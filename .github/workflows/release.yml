@@ -1,0 +1,32 @@
+name: Publish tested previews
+on:
+  push:
+    tags: ['v0.[0-9][0-9]']
+
+permissions: {}
+
+concurrency:
+  group: tsr-preview-releases
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.repository == 'tinschi/threat-signal-relay'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check tracked paths and package the clean tag
+        run: |
+          node tests/check-project.cjs
+          python3 bin/release.py
+      - name: Verify the exact main run and publish missing previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 bin/publish.py

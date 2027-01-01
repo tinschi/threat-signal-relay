@@ -1,20 +1,72 @@
------------------------------------------------------------------------------------------------------------------------------------
 > [!WARNING]
 > **Work in Progress (WIP)**
 > This project is under active development.
 > Features may change or be incomplete.
------------------------------------------------------------------------------------------------------------------------------------
 
 # ThreatSignalRelay
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.12** is a self-hosted reporter for **AbuseIPDB** and
-**SANS DShield**. Review evidence, see why a submission is held and enable
-each destination separately. Both start in **preview**. No API keys are needed
-to get started. Grafana and GeoLite2 are optional.
+[![Automated tests](https://github.com/tinschi/threat-signal-relay/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/tinschi/threat-signal-relay/actions/workflows/checks.yml)
+[Releases](https://github.com/tinschi/threat-signal-relay/releases) · [Test history](docs/validation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+**ThreatSignalRelay (TSR) 0.13** is a self-hosted, open-source firewall and
+honeypot reporter for **AbuseIPDB** and **SANS DShield**. It runs with Docker
+Compose. Send eligible inbound blocks from pfSense or compatible OPNsense
+logs to DShield. For AbuseIPDB, TSR checks Zeek TCP connections against
+Suricata alerts or dedicated honeypot activity to reduce false reports.
+
+Both destinations start in **preview**. See why TSR would send or hold a
+report before enabling either destination. Try six synthetic incidents
+without an API key, firewall or honeypot. Grafana and GeoLite2 are optional.
 
 > Every report should make the internet safer. Every false report can make it worse.
+
+## What problems does ThreatSignalRelay solve?
+
+### How can I automatically report attacks to AbuseIPDB?
+
+Connect a [Zeek WAN capture and Suricata alerts or dedicated decoys](docs/sources.md).
+Check your public addresses and exclusions. Compare candidates with the
+original observations in preview. [Enable AbuseIPDB in the terminal](docs/reporter.md#activate-or-stop-one-destination)
+only after reviewing the evidence. DShield can stay in preview.
+
+### How can I submit pfSense or OPNsense firewall logs to DShield?
+
+Supply a [compatible filterlog stream](docs/sources.md#files-to-supply)
+from one trusted WAN. TSR checks the interface, direction, public destination
+and packet details. A blocked inbound SYN can qualify for DShield without
+Zeek. HTTP delivery alone does not confirm ingestion by the
+[SANS Internet Storm Center](https://isc.sans.edu/howto.html).
+
+### How does TSR reduce false reports from spoofed IP addresses?
+
+A blocked SYN or an IDS alert alone cannot qualify for AbuseIPDB.
+TSR requires one matching, completed TCP handshake with plausible timing
+on the trusted WAN sensor. It also checks ownership and exclusions.
+A handshake alone does not establish malicious intent.
+See the [decision rules](docs/reporter.md#decision-rules).
+
+### How do I combine Cowrie, Zeek and Suricata?
+
+Assign only dedicated decoy ports. Correlate Cowrie failures with the
+public endpoints and event times seen by Zeek. The [collector guide](docs/collector.md)
+also covers OpenCanary, Heralding, Dionaea, Conpot and T-Pot. Only explicit
+Cowrie failures, including those in T-Pot, count as failed logins.
+
+### What if a port scan turns into a brute-force attempt?
+
+TSR holds a qualifying scan for five minutes. Three distinct, correlated
+login failures for the same source, WAN target and protocol within that
+window outrank the scan. SSH and Telnet are counted separately.
+[Replay the case in Test mode](docs/reporter.md#test-mode).
+
+### What has been tested on real networks?
+
+The [verification record](docs/validation.md) distinguishes simulated tests,
+disposable Docker stacks and field observations. No production deployment
+or live provider acceptance is claimed. [Known limits](docs/validation.md#known-limits)
+include capture placement, log formats and provider responses.
 
 ## Start the reporter
 
@@ -131,6 +183,10 @@ The [map guide](docs/geoip.md) covers the optional download, file selection and 
 
 ## Supported inputs
 
+The table below covers the **offline workspace and CLI**. The DShield
+reporter accepts pfSense-compatible filterlog records. FortiGate and UFW
+imports are for analysis and exports only. See the [reporter inputs](docs/reporter.md#evidence-inputs).
+
 | Profile | CLI key | Expected input |
 | --- | --- | --- |
 | pfSense | `pfsense` | [Raw filterlog CSV](https://docs.netgate.com/pfsense/en/latest/monitoring/logs/raw-filter-format.html), including common syslog wrappers |
@@ -193,6 +249,10 @@ The CLI reads UTF-8 stdin by default. Diagnostics go to stderr. Check the exit
 code before using an output file. Use `--offset=-05:00` for a negative offset.
 
 ## Development
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for a first change, a reproducible
+test case and the release process. Follow [SECURITY.md](SECURITY.md) for
+sensitive issues.
 
 ```sh
 node --test tests/core.test.js tests/geo.test.js

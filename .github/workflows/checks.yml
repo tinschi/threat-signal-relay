@@ -25,7 +25,7 @@ jobs:
           node --test tests/core.test.js
           node --test tests/geo.test.js
           python3 -m unittest discover -s tests -p 'test_*.py'
-          node bin/build.js
+          python3 bin/release.py
       - name: Prepare disposable browser tests
         run: |
           npm install --prefix "$RUNNER_TEMP/tsr-tests" --no-audit --no-fund --ignore-scripts playwright@1.56.1
@@ -36,6 +36,7 @@ jobs:
           node tests/console.cjs
           node tests/browser.cjs
           node tests/browser.cjs "dist/ThreatSignalRelay-$(cat VERSION).html"
+          node tests/offline.cjs
       - name: Check the Docker reporter in a disposable project
         run: |
           docker compose config --quiet
