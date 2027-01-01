@@ -172,13 +172,17 @@ def diagnose(cfg, now, directory=INPUT, get=None):
     else:
         add("pass", "Loki queries complete", quantity(len(streams), "configured stream") + " checked through the reporter network.")
     if not matched:
-        add("warn", "No current matches", "Check job, application, hostname and facility. A quiet source can also be empty.")
+        if not any(row["level"] in ("error", "warn") for row in rows):
+            add("warn", "No current matches", "Check job, application, hostname and facility. A quiet source can also be empty.")
+        return dict(rows=rows, counts=dict(records=0, packets=0, abuse=0, waiting=0))
     try:
         result = review(cfg, streams, now, checks=checks)
     except BAD_ROW:
         add("error", "Conflicting evidence", "Check for conflicting Zeek UIDs or reused Cowrie event IDs. Resolve duplicate feeds before continuing.", 3)
         return dict(rows=rows)
     wan = Wan(cfg, streams.get("wan", []), now)
+    # One missing prerequisite should not look like several independent sensor faults.
+    can_verify = bool(wan.fixed)
     if cfg.wan_addresses:
         add("pass", "Static WAN targets", quantity(len(wan.fixed), "public address", "public addresses") + " accepted. Confirm ownership independently.", 2)
     elif not wan.times:
@@ -190,10 +194,13 @@ def diagnose(cfg, now, directory=INPUT, get=None):
         add("warn", "Stale WAN snapshot", f"Newest update is {age} seconds old. Send snapshots at least every {WAN_GAP // SECOND} seconds.", 2)
     else:
         pairs = sum(bool(wan.at(t)) for t in wan.times[:-1])
+        can_verify = pairs > 0
         if pairs:
             add("pass", "WAN snapshots", quantity(pairs, "stable interval") + " found. Each event still needs matching snapshots on both sides.", 2)
         else:
             add("warn", "No stable WAN interval", "Check for address changes, conflicting values or gaps over 180 seconds. A single snapshot is insufficient.", 2)
+    if not can_verify:
+        rows[-1]["detail"] += " Delivery waits for verified WAN ownership."
 
     packets = [line for stamp, line in streams.get("packet", []) if stamp >= now - 900 * SECOND]
     if cfg.dshield == "off":
@@ -213,7 +220,7 @@ def diagnose(cfg, now, directory=INPUT, get=None):
             add("warn", "WAN interface mismatch", "Inbound blocks use a different interface. Compare the fifth CSV column with the configured WAN interface.")
         else:
             add("pass", "Firewall interface", quantity(count, "inbound block") + " matched the selected WAN interface.")
-            if not result.packets:
+            if can_verify and not result.packets:
                 add("warn", "No eligible DShield packets", "Verify WAN ownership, timestamps and exclusions. Non-initial TCP packets and common UDP replies are filtered.", 2)
 
     if cfg.abuseipdb == "off" or not cfg.zeek_host:
@@ -235,6 +242,9 @@ def diagnose(cfg, now, directory=INPUT, get=None):
             add("warn", "Zeek capture mismatch", "No conn JSON matches capture_node and capture_interface. Check the trusted WAN sensor and field names.", 3)
         elif not checks["handshakes"]:
             add("warn", "No completed handshake", quantity(selected, "matching record") + ". Check TCP history, state, missed bytes and timing. A blocked SYN alone cannot qualify.", 3)
+        elif not can_verify:
+            add("info", "Zeek handshakes observed", quantity(checks["handshakes"], "complete handshake") +
+                " found. The reporter still needs WAN evidence for correlation.", 3)
         elif not checks["owned_flows"]:
             add("warn", "No owned Zeek flows", "Handshakes arrived. Check WAN addresses at flow start, exclusions, capture location and the 30-minute window.", 2)
         else:
@@ -250,7 +260,7 @@ def diagnose(cfg, now, directory=INPUT, get=None):
                 add("warn", "Ambiguous connections", quantity(checks["ambiguous"], "alert") + " with multiple matching connections. Check duplicate Zeek sources.", 3)
             if checks["unmatched"]:
                 add("warn", "Missing matching flow", quantity(checks["unmatched"], "alert") + " without a match. Compare capture times and pre-NAT tuples. Zeek can log at connection close.", 3)
-            if checks["approved_alerts"] > checks["correlated"] + checks["ambiguous"] + checks["unmatched"]:
+            if can_verify and checks["approved_alerts"] > checks["correlated"] + checks["ambiguous"] + checks["unmatched"]:
                 add("warn", "Alert ownership", "Some supported alerts failed the WAN or exclusion checks. Verify addresses at the event time.", 2)
         if cfg.auth_host:
             if result.auth_ready:
@@ -258,12 +268,10 @@ def diagnose(cfg, now, directory=INPUT, get=None):
                     quantity(checks["matched_logins"], "failed login") + " matched a unique WAN session.", 3)
             else:
                 add("warn", "Cowrie heartbeat missing", "Check the sanitized feed and its ready flag. Weak decoy probes wait for a fresh heartbeat.", 3)
-            if result.reasons["Rejected authentication records"] or result.reasons["Unmatched authentication events"]:
+            if result.reasons["Rejected authentication records"] or (can_verify and result.reasons["Unmatched authentication events"]):
                 add("warn", "Unusable login evidence", "Check the strict v1 schema, dedicated ports, session start and source port. Never forward credentials.", 3)
         else:
             add("info", "Cowrie is optional", "Disabled. No decoy ports or login events will be evaluated.", 3)
-    if not result.fresh:
-        add("warn", "Delivery held", "A fresh owned WAN address is required before either destination can use this evidence.", 2)
     return dict(rows=rows, counts=dict(records=matched, abuse=len(result.candidates),
                                       packets=len(result.packets) if result.fresh else 0,
                                       waiting=result.reasons["Waiting five minutes for stronger evidence"]))

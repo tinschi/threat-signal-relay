@@ -136,6 +136,7 @@ async function exerciseWizard(page, host, directory) {
   await widths();
   await page.click('#next');
   await page.getByText('No WAN snapshots', {exact:true}).waitFor();
+  assert.equal(await page.locator('.check.warn').count(), 2);
   assert.ok(await page.locator('#next').isDisabled());
   await screenshot('wizard-warning');
   await page.getByRole('button', {name:'Edit settings for No WAN snapshots'}).click();

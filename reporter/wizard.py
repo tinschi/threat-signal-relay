@@ -172,6 +172,7 @@ class Wizard:
             authorize(code)
             return result
         cfg = draft(data, ticket, old)
+        fingerprint = hashlib.sha256(repr(cfg).encode()).digest()
         if action == "check":
             self.checked = None
             result = dict(diagnose(cfg, time.time_ns()))
@@ -179,13 +180,13 @@ class Wizard:
             levels = {row["level"] for row in result["rows"]}
             if not locked(old) and "error" not in levels:
                 receipt = secrets.token_urlsafe(18)
-                self.checked = (ticket["digest"], receipt, cfg, time.monotonic() + 300, "warn" in levels)
+                self.checked = (ticket["digest"], receipt, fingerprint, time.monotonic() + 300, "warn" in levels)
                 result["receipt"] = receipt
             return result
         if action == "save":
             if locked(old):
                 raise Problem("Live delivery is active. Return both destinations to preview or off in the terminal first.", 409)
-            if (not self.checked or self.checked[:3] != (ticket["digest"], payload.get("receipt"), cfg)
+            if (not self.checked or self.checked[:3] != (ticket["digest"], payload.get("receipt"), fingerprint)
                     or time.monotonic() >= self.checked[3]):
                 raise Problem("Your settings changed or the check expired. Run the checks again.", 409)
             if self.checked[4] and payload.get("acknowledge") is not True:

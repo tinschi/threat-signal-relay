@@ -87,6 +87,17 @@ class Sources(unittest.TestCase):
         self.assertIn("WAN snapshots", self.titles(cfg))
         self.assertEqual(diagnose(cfg, NOW, self.root)["counts"]["packets"], 1)
 
+    def test_missing_snapshots_do_not_create_cascading_failures(self):
+        cfg = replace(AUTH, wan_addresses=())
+        self.feed(cfg)
+        result = diagnose(cfg, NOW, self.root)
+        warnings = [row["title"] for row in result["rows"] if row["level"] == "warn"]
+        self.assertEqual(warnings, ["No WAN snapshots", "Cowrie heartbeat missing"])
+        self.assertEqual(result["counts"], dict(records=3, packets=0, abuse=0, waiting=0))
+        self.file.write_bytes(b"")
+        limited = diagnose(cfg, NOW, self.root)
+        self.assertEqual([r["title"] for r in limited["rows"] if r["level"] == "warn"], ["No current matches"])
+
     def test_auth_priority_stale_heartbeat_and_rejected_fields(self):
         self.feed(AUTH, auth=[pulse(T), failed(1, username="discard")])
         result = diagnose(AUTH, NOW, self.root)
