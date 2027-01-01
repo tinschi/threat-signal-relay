@@ -1,14 +1,61 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Interactive configuration. The web service never accepts keys or changes delivery modes."""
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 from getpass import getpass
+import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 import tempfile
+import time
 
-from .config import STATE, PROVIDERS, Settings, decode, load, port, require
+from .config import STATE, PROVIDERS, Settings, decode, load, loki_url, port, require
+
+ACCESS = "setup-access.json"
+ACCESS_SECONDS = 1200
+
+
+@contextmanager
+def settings_lock():
+    """Serialize setup writers in the terminal and the web process, including separate containers."""
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STATE / "configuration.lock").open("a+b") as guard:
+        if os.name == "posix":
+            import fcntl
+            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            import msvcrt
+            msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+        yield
+
+
+def revision():
+    path = STATE / "settings.json"
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "empty"
+
+
+def issue(url):
+    code = secrets.token_urlsafe(24)
+    store(ACCESS, dict(digest=hashlib.sha256(code.encode()).hexdigest(), expires=int(time.time()) + ACCESS_SECONDS,
+                       revision=revision(), loki=loki_url(url) if url else ""))
+    return code
+
+
+def grant():
+    old = load() if (STATE / "settings.json").is_file() else None
+    print("Unlock the local setup wizard for 20 minutes. This replaces any previous link.")
+    print("Authorize a trusted Loki base URL reachable from the reporter, without credentials.")
+    current = old.loki if old and old.source == "loki" else ""
+    url = ask("Loki URL (Enter keeps the current URL, - for local files only)" if current else
+              "Loki URL (Enter for local files only)", current)
+    code = issue("" if url == "-" else url)
+    print("\nPrivate setup link. Open on the Docker host. Never share this link or code.")
+    print("http://127.0.0.1:8787/setup/#" + code)
+    print("Or paste this code on the local Setup page: " + code)
+    print("The wizard cannot activate submissions. Run setup revoke to cancel access.")
 
 
 def store(name, values):
@@ -129,14 +176,25 @@ def change(name, mode):
 
 def main(args):
     os.umask(0o077)
-    if not args:
-        require(sys.stdin.isatty())
-        wizard(load() if (STATE / "settings.json").exists() else None)
-    elif len(args) == 2 and args[0] in ("enable", "preview", "off"):
-        require(args[0] != "enable" or sys.stdin.isatty())
-        change(args[1], "report" if args[0] == "enable" else args[0])
-    else:
-        sys.exit("Run setup without arguments or use [enable|preview|off] [abuseipdb|dshield].")
+    with settings_lock():
+        if args == ["web"]:
+            require(sys.stdin.isatty())
+            grant()
+            return
+        if args == ["revoke"]:
+            (STATE / ACCESS).unlink(missing_ok=True)
+            print("Web setup access revoked.")
+            return
+        if not args:
+            require(sys.stdin.isatty())
+            (STATE / ACCESS).unlink(missing_ok=True)
+            wizard(load() if (STATE / "settings.json").exists() else None)
+        elif len(args) == 2 and args[0] in ("enable", "preview", "off"):
+            require(args[0] != "enable" or sys.stdin.isatty())
+            (STATE / ACCESS).unlink(missing_ok=True)
+            change(args[1], "report" if args[0] == "enable" else args[0])
+        else:
+            sys.exit("Use setup, setup web, setup revoke or setup [enable|preview|off] [abuseipdb|dshield].")
 
 
 if __name__ == "__main__":

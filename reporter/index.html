@@ -12,10 +12,10 @@
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.03</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.04</small></a>
       <nav aria-label="Workspace">
         <a href="/" aria-current="page">Reporter</a><a href="/tools/#overview">Tactical overview</a>
-        <a href="/tools/#reports">Grafana exports</a><a href="#setup" id="guide">Setup</a>
+        <a href="/tools/#reports">Grafana exports</a><a href="/setup/" id="guide">Setup</a>
       </nav>
     </div>
   </header>
@@ -27,7 +27,7 @@
     <section class="notice" id="intro">
       <div><h2 id="intro-title">Connect your evidence sources</h2>
         <p id="intro-text">Start with a trusted log feed. Both destinations start in preview. No API keys required.</p></div>
-      <a class="button" id="start" href="#setup">Set up reporter →</a>
+      <a class="button" id="start" href="/setup/">Set up reporter →</a>
     </section>
     <div class="cards">
       <section>
@@ -71,10 +71,10 @@
         connections and failed logins. A handshake alone cannot prove brute force. Keep your firewall protections in place.</p>
     </section>
     <details id="setup">
-      <summary>Reporter setup</summary>
+      <summary>Setup and delivery commands</summary>
       <ol>
-        <li><b>Connect a trusted feed</b><p>In the project directory, run the guided setup. Choose an existing Loki source or a local labelled file. Configure one WAN boundary per instance.</p>
-          <code>docker compose run --rm setup</code></li>
+        <li><b>Check your sources</b><p>Run this command in the project directory and open the temporary link. Choose a trusted feed, verify the labels and review evidence before saving. For terminal-only setup omit the last word.</p>
+          <code>docker compose run --rm setup web</code></li>
         <li><b>Review the preview</b><p>Verify WAN ownership, interfaces, timestamps, authorized scanners and your other addresses. AbuseIPDB needs Zeek. The sanitized Cowrie feed is optional. Demo events and browser imports never enter the reporter.</p></li>
         <li><b>Enable one destination at a time</b><p>Only after review, enter a key in the terminal and confirm the destination. Each command enables real submissions. To stop one destination, replace <em>enable</em> with <em>preview</em>.</p>
           <code>docker compose run --rm setup enable abuseipdb</code>

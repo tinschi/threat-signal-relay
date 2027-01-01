@@ -1,25 +1,29 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Read-only local console and single-writer reporter worker."""
+"""Local console, temporary setup access and single-writer reporter worker."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import threading
 import time
 
-from .config import STATE, PROVIDERS, load, require
+from .config import STATE, PROVIDERS, decode, load, require
 from .delivery import check_queue, ledger, process, totals, utc, paused
 from .inputs import receive, request
 from .policy import review, SECOND
 from .setup import credentials
+from .wizard import Problem, Wizard
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": "reporter/index.html", "/console.css": "reporter/console.css", "/console.js": "reporter/console.js",
+          "/setup/": "reporter/wizard.html", "/setup/wizard.css": "reporter/wizard.css", "/setup/wizard.js": "reporter/wizard.js",
           "/tools/": "index.html", "/LICENSE": "LICENSE"}
 for filename in ("app.js", "core.js", "demo.js", "geo.js", "map.js", "reports.js", "world.js", "mark.svg", "ui.css"):
     ASSETS["/tools/src/" + filename] = "src/" + filename
 MIME = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
 status = {"state": "starting"}
+wizard = Wizard()
 
 
 def evaluate(db, cfg, now, since, streams, keys, send=request):
@@ -82,6 +86,43 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def setup_request(self):
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin", "")
+        if (not re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", host)
+                or origin not in ("http://" + host, "https://" + host)
+                or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+            raise Problem("Use the local setup page on the Docker host or through a loopback tunnel.", 403)
+        if self.headers.get_content_type() != "application/json" or "Transfer-Encoding" in self.headers:
+            raise Problem("The wizard requires a JSON request.", 415)
+        if len(self.headers.get_all("Content-Length", [])) != 1:
+            raise Problem("A single request length is required.")
+        length = int(self.headers["Content-Length"])
+        if not 0 < length <= 32768:
+            raise Problem("Setup request is too large.", 413)
+        self.connection.settimeout(8)
+        payload = decode(self.rfile.read(length))
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Bearer "):
+            raise Problem("Open the private setup link from your terminal.", 403)
+        return wizard.handle(auth[7:], payload)
+
+    def do_POST(self):
+        if self.path != "/setup/api":
+            self.send_error(404)
+            return
+        try:
+            result, code = self.setup_request(), 200
+        except Problem as exc:
+            result, code = {"message": str(exc), "field": exc.field}, exc.status
+        except (ValueError, KeyError, TypeError, RecursionError):
+            result, code = {"message": "Invalid setup data. Check the configuration and field values."}, 400
+        except OSError:
+            result, code = {"message": "Settings unavailable. Close other setup sessions and check storage permissions."}, 503
+        except Exception:
+            result, code = {"message": "Unable to complete setup. Check the local service."}, 500
+        self.respond(json.dumps(result).encode(), "application/json", code)
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path in ("/status.json", "/health"):
@@ -95,7 +136,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
             return
-        self.send_response(200)
+        self.respond(response, mime)
+
+    def respond(self, response, mime, code=200):
+        self.send_response(code)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(response)))
         self.send_header("Cache-Control", "no-store")

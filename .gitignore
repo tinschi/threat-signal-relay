@@ -14,6 +14,9 @@
 GeoIP.conf
 GeoIP.conf.*
 /secrets/
+setup-access.json
+settings.json
+configuration.lock
 __pycache__/
 *.pyc
 *.sqlite*

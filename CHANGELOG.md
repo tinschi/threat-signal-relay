@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.04 — 2027-01-01
+
+### Added
+
+- Configure one trusted WAN boundary in a four-step browser wizard using a short-lived terminal link.
+- Inspect local files or a terminal-authorized Loki endpoint for matching labels and capture settings.
+- Check timestamps, WAN ownership, inbound packets, Zeek handshakes, Suricata correlation and optional sanitized Cowrie events before saving.
+- Explain warnings at the affected setup step and require fresh checks after edits.
+- Preserve disabled destinations and keep live configuration read-only in the wizard. Delivery controls remain in the terminal.
+- Test browser setup, private access, configuration changes, Docker storage and a disposable Loki instance.
+
 ## 0.03 — 2027-01-01
 
 ### Added

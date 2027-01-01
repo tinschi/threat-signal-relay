@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 x-tsr: &tsr
   build: .
-  image: threat-signal-relay:0.03
+  image: threat-signal-relay:0.04
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]

@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.03** is a self-hosted reporter for **AbuseIPDB** and
+**ThreatSignalRelay (TSR) 0.04** is a self-hosted reporter for **AbuseIPDB** and
 **SANS DShield**. Review evidence, see why a submission is held and enable
 each destination separately. Both start in **preview**. No API keys are needed
 to get started. Grafana and GeoLite2 are optional.
@@ -15,14 +15,20 @@ Extract the project on a host with Docker Compose v2. From the project directory
 
 ```sh
 docker compose up -d --build
-docker compose run --rm setup
+docker compose run --rm setup web
 ```
 
-Open `http://127.0.0.1:8787`. The console binds to the
-Docker host's loopback interface. For a remote machine, use a protected tunnel.
-The guided setup connects one trusted WAN boundary at a time. Choose existing
-Loki streams or a rolling local file. No TrueNAS-specific paths, database
-server, public ports, device logins or privileged containers are required.
+Enter a trusted Loki base URL at the terminal prompt, or press Enter for a local
+file. Open the **private link** printed in your terminal. It expires in 20 minutes.
+You can also open `http://127.0.0.1:8787/setup/` and paste the setup code.
+Use a protected loopback tunnel for a remote Docker host.
+
+Choose **Inspect source** to find collector labels. Verify your WAN boundary,
+select optional evidence and choose **Run checks**. The [setup wizard](docs/reporter.md#source-checks)
+explains missing feeds, timing problems, mismatched labels and incomplete
+handshakes. **Save preview** never enables a submission. The reporter console
+is at `http://127.0.0.1:8787`. No TrueNAS-specific paths, database server,
+public ports, device logins or privileged containers are required.
 
 | Destination | Required evidence | What a successful response means |
 | --- | --- | --- |

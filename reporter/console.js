@@ -57,6 +57,5 @@ async function refresh() {
   } catch { draw({ state: 'paused' }); }
   setTimeout(refresh, 15000);
 }
-for (const id of ['guide', 'start']) el(id).onclick = () => { el('setup').open = true; };
 if (location.hash === '#setup') el('setup').open = true;
 refresh();

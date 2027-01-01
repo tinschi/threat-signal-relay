@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
@@ -46,6 +46,14 @@ async function run() {
     assert.equal(await page.getByText('Preview', { exact: true }).count(), 2);
     if (process.env.TSR_CAPTURE) await page.screenshot({path: path.join(process.env.TSR_CAPTURE, 'reporter.png')});
     await page.click('#start');
+    await page.waitForSelector('#unlock');
+    await page.fill('#code', 'invalid');
+    await page.click('#enter');
+    await page.getByText(/expired or invalid/).waitFor();
+    if (directory) await exerciseWizard(page, host, directory);
+    await page.goto(host);
+    await page.waitForSelector('#status[data-state]');
+    await page.locator('#setup summary').click();
     assert.ok(await page.locator('#setup code').first().isVisible());
     await page.evaluate(() => draw({ state: 'running', abuseipdb: 'preview', dshield: 'preview',
       time: new Date().toISOString(), wan_ready: true, zeek: true, rows: { flow: 4 },
@@ -70,4 +78,105 @@ async function run() {
     if (directory) fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
   }
 }
+
+async function exerciseWizard(page, host, directory) {
+  const screenshot = async name => {
+    if (process.env.TSR_CAPTURE) await page.screenshot({path: path.join(process.env.TSR_CAPTURE, name + '.png'), fullPage:true});
+  };
+  const python = source => execFileSync(process.env.TSR_PYTHON || 'python3', ['-c', source], {
+    cwd: path.join(__dirname, '..'), env: { ...process.env, TSR_STATE: directory, TSR_INPUT: directory },
+    windowsHide: true, encoding: 'utf8'
+  }).trim();
+  const grant = () => python('from reporter.setup import issue; print(issue(""))');
+  const first = grant();
+  for (const origin of ['https://example.invalid', 'null', '']) {
+    const r = await fetch(host + '/setup/api', { method: 'POST', headers: { Origin: origin,
+      'Content-Type': 'application/json', Authorization: 'Bearer ' + first }, body: JSON.stringify({ action: 'open' }) });
+    assert.equal(r.status, 403);
+  }
+  assert.equal((await fetch(host + '/setup-access.json')).status, 404);
+  assert.equal((await fetch(host + '/setup/api')).status, 404);
+  await page.fill('#code', first);
+  await page.click('#enter');
+  await page.waitForSelector('#page1');
+  await page.click('#inspect');
+  await page.getByText(/Missing events.jsonl/).waitFor();
+  python([
+    'import sys,json,time',
+    'sys.path.insert(0,"tests")',
+    'from test_reporter import BASE,SECOND,flow,packet,alert',
+    'from reporter.config import INPUT',
+    'ts=(int(time.time())-400)*SECOND',
+    'with (INPUT / "events.jsonl").open("x") as f:',
+    ' for kind,(t,line) in {"flow":flow(ts),"packet":packet(ts),"alert":alert(ts)}.items():',
+    '  print(json.dumps(dict(labels=BASE.streams()[kind], time_ns=t, line=line)),file=f)'
+  ].join('\n'));
+  await page.click('#inspect');
+  await page.locator('.suggestion').filter({ hasText: /^Firewall ·/ }).click();
+  await page.locator('.suggestion').filter({ hasText: 'Zeek' }).click();
+  assert.equal(await page.inputValue('#wan_interface'), 'outside');
+  assert.equal(await page.inputValue('#zeek_node'), 'capture');
+  await screenshot('wizard-input');
+  const widths = async () => {
+    for (const width of [1024, 810, 390, 320, 1370]) {
+      await page.setViewportSize({ width, height: 980 });
+      assert.ok(await page.locator('body').evaluate(body => body.scrollWidth <= innerWidth), 'Wizard overflows at ' + width);
+    }
+  };
+  await widths();
+  await page.click('#next');
+  await page.check('#ownership');
+  await page.click('#next');
+  await page.check('#zeek');
+  await page.check('#cowrie');
+  await page.fill('#auth_host', 'decoy');
+  await page.click('#next');
+  assert.match(await page.innerText('#problem'), /dedicated/);
+  await page.check('#ssh');
+  await widths();
+  await page.click('#next');
+  await page.getByText('No WAN snapshots', {exact:true}).waitFor();
+  assert.ok(await page.locator('#next').isDisabled());
+  await screenshot('wizard-warning');
+  await page.getByRole('button', {name:'Edit settings for No WAN snapshots'}).click();
+  await page.check('#static');
+  await page.fill('#wan_addresses', '192.0.2.1');
+  await page.check('#ownership');
+  await page.click('#next');
+  await page.uncheck('#cowrie');
+  await page.click('#next');
+  await page.waitForSelector('#wan_addresses[aria-invalid=true]');
+  assert.match(await page.innerText('#problem'), /public IP/);
+  await page.fill('#wan_addresses', '3000::2');
+  await page.check('#ownership');
+  await page.click('#next');
+  await page.click('#next');
+  await page.getByText('Exact alert correlation', {exact:true}).waitFor();
+  assert.equal(await page.locator('.check.warn').count(), 0);
+  assert.deepEqual(await page.locator('#counters b').allTextContents(), ['3','1','1','0']);
+  assert.doesNotMatch(await page.innerText('#page4'), /3000::|Synthetic/);
+  await widths();
+  await screenshot('wizard-results');
+  assert.ok(!fs.existsSync(path.join(directory, 'settings.json')));
+  await page.click('#next');
+  await page.waitForSelector('#done');
+  const saved = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8'));
+  assert.equal(saved.abuseipdb, 'preview');
+  assert.equal(saved.dshield, 'preview');
+  assert.equal(saved.auth_host, '');
+  await page.goto(host + '/setup/');
+  await page.fill('#code', first);
+  await page.click('#enter');
+  await page.getByText(/expired or invalid/).waitFor();
+  await page.goto(host + '/setup/#' + grant());
+  await page.waitForSelector('#page1');
+  assert.ok(!page.url().includes('#'));
+  assert.equal(await page.inputValue('#firewall_host'), 'edge');
+  await page.click('#close');
+  await page.waitForSelector('#access');
+  assert.equal(await page.inputValue('#firewall_host'), '');
+  assert.ok(!fs.existsSync(path.join(directory, 'setup-access.json')));
+  console.log('Web setup checks, label suggestions, warning navigation, privacy, save and revocation passed.');
+}
+
 run().catch(e => { console.error(e); process.exitCode = 1; });

@@ -46,6 +46,16 @@ def port(n):
     return n
 
 
+def loki_url(value):
+    require(isinstance(value, str) and 0 < len(value) <= 1024 and value.isascii())
+    require(not re.search(r"[\s\\?#@%\x00-\x1f\x7f]", value))
+    u = urlsplit(value)
+    require(u.scheme in ("https", "http") and u.hostname and u.port != 0)
+    require(re.fullmatch(r"[a-zA-Z0-9._:/-]*", u.path) and ".." not in u.path.split("/"))
+    require(re.fullmatch(r"(?:[a-zA-Z0-9_.-]+|\[[0-9a-fA-F:]+\])(?::[0-9]{1,5})?", u.netloc))
+    return value.rstrip("/")
+
+
 @dataclass(frozen=True)
 class Settings:
     source: str = "files"
@@ -76,9 +86,7 @@ class Settings:
     def __post_init__(self):
         require(self.source in ("files", "loki") and isinstance(self.loki, str))
         if self.source == "loki":
-            u = urlsplit(self.loki)
-            require(u.scheme in ("https", "http") and u.hostname and not u.username and not u.password)
-            require(not (u.query or u.fragment or "@" in u.netloc) and u.port != 0)
+            loki_url(self.loki)
         for f in fields(self):
             if f.name.endswith(("_host", "_job", "_app", "_interface", "_node")) or f.name == "facility":
                 value = getattr(self, f.name)

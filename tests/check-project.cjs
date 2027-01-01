@@ -17,6 +17,8 @@ const flags = [
 ];
 for (const name of tracked) {
   const full = path.join(root, name);
+  assert.ok(!/(^|\/)(?:setup-access\.json|settings\.json|configuration\.lock)$/i.test(name),
+    'Private reporter state in source control: ' + name);
   assert.ok(!fs.lstatSync(full).isSymbolicLink(), 'Review symlink: ' + name);
   assert.ok(!/(^|\/)(?:private|data|reports|dist|local|secrets|GeoIP\.conf.*|\.env[^/]*)(?:\/|$)|\.(?:csv|docx|log|ndjson|jsonl|sqlite3?|db|mmdb|key|pem|pcap|xml|zip|har|gz)$/i.test(name),
     'Unexpected project file: ' + name);

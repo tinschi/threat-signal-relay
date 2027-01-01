@@ -13,6 +13,7 @@ reporter/*
 !reporter/*.css
 !reporter/*.js
 !reporter/index.html
+!reporter/wizard.html
 !bin/
 bin/*
 !bin/geoip.py

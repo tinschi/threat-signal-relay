@@ -33,6 +33,7 @@ jobs:
           echo "TSR_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Exercise local imports and downloads
         run: |
+          node tests/console.cjs
           node tests/browser.cjs
           node tests/browser.cjs "dist/ThreatSignalRelay-$(cat VERSION).html"
       - name: Check the Docker reporter in a disposable project

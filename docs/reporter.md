@@ -22,26 +22,75 @@ Trusted Loki streams or a local labelled file
    `docker compose ps`. Open `http://127.0.0.1:8787` on the Docker host.
    The read-only console starts with empty counters. The health check covers
    the local service. Review the worker status and last poll separately.
-2. Run `docker compose run --rm setup` in a private terminal. Choose **Loki**
-   if an existing collector already labels your streams, or **files** for
-   one rolling local input. Enter the firewall job, hostname label and actual
-   WAN interface. Use exact values from the collector.
+2. Run `docker compose run --rm setup web` in a private terminal. Enter the
+   trusted Loki base URL as seen by the container, without credentials or
+   query parameters. For a local file, press Enter on first setup. If you have
+   a previous Loki URL, Enter keeps it and `-` allows only files. Open the
+   private link or enter the code under **Setup**. Choose **Inspect source**
+   to find candidate labels. Verify the hostname and actual WAN interface.
 3. Enter only public WAN addresses you control, separated by commas.
    Choose `dynamic` only with the snapshot feed described below. Exclude your
    other networks, provider infrastructure and authorized test sources.
 4. Configure the Zeek WAN capture for AbuseIPDB, or skip it to use DShield
    alone. Leave the Cowrie input off unless you operate a dedicated decoy and
-   trust its sanitized feed. Saving setup returns **both** destinations to
-   preview and removes their saved keys. The service polls every 30 seconds.
+   trust its sanitized feed. Choose **Run checks** and review each result.
+   **Save preview** preserves disabled destinations. The web wizard cannot
+   change a live configuration. The service polls every 30 seconds.
 5. Check the console for held events, excluded packets and candidate categories.
    Compare each decision with original records on the trusted source. The UI
    shows up to five recent AbuseIPDB decisions without IPs. The preview
    considers the current evidence window. Live mode starts at a new boundary.
 
-The console is local and has no built-in authentication. Keep the port bound to
-loopback. For a remote Docker host use an authenticated tunnel or a protected
-reverse proxy with access controls. Run a separate project, state volume and
-local port for each independent WAN boundary. Do not mount the Docker socket.
+The status console is unauthenticated. Keep its port bound to loopback.
+Use an authenticated tunnel to the Docker host's loopback port if working
+remotely. The setup API only accepts the matching local browser origin
+(`127.0.0.1`, `localhost` or `[::1]`). For a different local port, open
+`/setup/` on the forwarded port and enter the code. Run a separate project,
+state volume and local port for each independently managed WAN boundary.
+Do not mount the Docker socket.
+
+## Source checks
+
+The private link is a temporary operator credential. Never send it to the
+project, include it in screenshots or paste it into a public chat. It allows
+inspection of local collector labels and the saved input configuration,
+including configured WAN targets and exclusions. Remote reads are restricted
+to the Loki URL authorized in the terminal. The browser has no provider key
+fields. The setup API never reads provider keys, calls a submission endpoint,
+writes to the ledger or modifies the worker during a check. An independently
+running live worker keeps operating during diagnostics.
+
+**Inspect source** samples the last 33 minutes of local data or up to 60
+recent Loki records per configured application. Only bounded label and
+interface suggestions are shown. IP literals are omitted from suggestions.
+Select the correct suggestion for each source and verify it independently.
+Expand **Application and sensor labels** if your collector uses other names.
+Selecting a sensor never turns on the Cowrie feed.
+
+**Run checks** uses the reporter's input reader and evidence policy. Counts
+are evidence matches before daily limits, cooldowns and delivery history.
+They are separate from submitted reports. The wizard shows the affected
+step for each warning. Correct the setting and run the checks again.
+
+| Result | What to check |
+| --- | --- |
+| Unavailable input | Confirm the mounted file, read access, complete lines, Docker DNS or Loki authorization. Check the URL from inside the reporter network. |
+| No matching rows | Inspect labels, capitalization, application and facility. A quiet window can also have zero matches. |
+| Wrong timestamp units or clock skew | Supply integer UTC nanoseconds and synchronize the collector, sensor and Docker host clocks. |
+| No stable WAN interval | Verify the publisher and bracket each event with identical snapshots within 180 seconds. Never classify LAN traffic as WAN to pass a check. |
+| Missing or ambiguous handshake | Check capture node, interface, connection state and direction before NAT. Look for duplicate Zeek feeds. A blocked SYN is expected on a protected service. |
+| Stale Cowrie heartbeat | Verify the trusted relay, ready flag and clock. Do not send raw login records. |
+
+Input errors block saving. Review and acknowledge warnings before saving a
+preview. Recheck after changes or after five minutes. Saving, ending the
+session or issuing another link invalidates the previous link. To revoke
+access manually, run `docker compose run --rm setup revoke`. Closing a tab
+alone does not revoke the private link. Keep it private for its entire life.
+
+For terminal-only setup use `docker compose run --rm setup`. That original
+workflow returns both destinations to preview and removes saved provider keys
+when you confirm. It skips the browser checks. Run the web wizard separately
+to verify an existing configuration.
 
 ## Evidence inputs
 

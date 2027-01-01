@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_reporter import BASE, DST, SRC, SECOND, flow, packet, alert
@@ -30,6 +30,24 @@ answers = ["n", "", "edge", "outside", "", DST, "", "y", "probe", "capture", "ex
 subprocess.run(["docker", "compose", "run", "--rm", "-T", "--entrypoint", "python", "setup",
                 "-c", "from reporter.setup import wizard; wizard()"], input="\n".join(answers) + "\n",
                text=True, check=True, stdout=subprocess.DEVNULL)
+code = subprocess.check_output(["docker", "compose", "run", "--rm", "-T", "--entrypoint", "python", "setup",
+                                "-c", "from reporter.setup import issue; print(issue(''))"], text=True).strip()
+
+
+def wizard_call(action, **params):
+    base = "http://127.0.0.1:8787"
+    request = Request(base + "/setup/api", data=json.dumps(dict(action=action, **params)).encode(),
+                      headers={"Authorization": "Bearer " + code, "Content-Type": "application/json", "Origin": base})
+    with urlopen(request, timeout=5) as response:
+        return json.load(response)
+
+
+draft = wizard_call("open")["values"]
+assert len(wizard_call("inspect", values=draft)["suggestions"]) == 3
+check = wizard_call("check", values=draft)
+assert check["counts"]["abuse"] == check["counts"]["packets"] == 1
+assert wizard_call("save", values=draft, receipt=check["receipt"])["saved"]
+print("Web setup discovered the mounted feed, checked evidence and saved a preview across containers.")
 for _ in range(50):
     current = status()
     if current["state"] == "running":

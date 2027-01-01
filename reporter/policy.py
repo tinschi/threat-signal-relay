@@ -84,18 +84,21 @@ class Wan:
         self.points = points
         self.fresh = bool(self.fixed or (self.times and now - self.times[-1] <= WAN_GAP and points[self.times[-1]]))
 
+    def at(self, at):
+        if self.fixed:
+            return self.fixed
+        i = bisect_right(self.times, at)
+        if i == 0 or i == len(self.times):
+            return ()
+        left, right = self.times[i - 1:i + 1]
+        before = self.points[left]
+        return before if before and right - left <= WAN_GAP and before == self.points[right] else ()
+
     def allows(self, src, dst, at):
         a, b = ip(src), ip(dst)
         if a.version != b.version or str(a) in self.own or any(a in net for net in self.exclude):
             return False
-        if self.fixed:
-            return str(b) in self.fixed
-        i = bisect_right(self.times, at)
-        if i == 0 or i == len(self.times):
-            return False
-        left, right = self.times[i - 1:i + 1]
-        before = self.points[left]
-        return bool(before and right - left <= WAN_GAP and before == self.points[right] and str(b) in before)
+        return str(b) in self.at(at)
 
 
 def endpoint(row, side):
@@ -215,9 +218,11 @@ def auth_candidates(groups):
 BAD_ROW = (KeyError, ValueError, IndexError, TypeError, RecursionError)
 
 
-def review(cfg, streams, now, since=0):
+def review(cfg, streams, now, since=0, checks=None):
     """Recompute the evidence window on each poll so late connections can qualify."""
     reasons = Counter()
+    if checks is None:
+        checks = Counter()
     wan = Wan(cfg, streams.get("wan", []), now)
     cutoff = max(now - WINDOW, since)
     packets, auth, pulses = {}, {}, {}
@@ -243,6 +248,7 @@ def review(cfg, streams, now, since=0):
         try:
             f = parse_flow(line, cfg, now)
             require(f.end <= seen + 2 * SECOND and seen <= now)
+            checks["handshakes"] += 1
             require(f.start >= cutoff and wan.allows(f.src, f.dst, f.start))
         except BAD_ROW:
             continue
@@ -251,6 +257,7 @@ def review(cfg, streams, now, since=0):
         by_uid[f.uid] = f
         flows[(f.src, f.sport, f.dst, f.dport)].add(f)
     for f in by_uid.values():
+        checks["owned_flows"] += 1
         if f.dport in cfg.decoy_ports:
             sessions[(f.src, f.sport, f.dport)].append(f)
             groups[(f.src, f.dst, "decoy connection", 0)].append((f.start, f.dport))
@@ -260,6 +267,7 @@ def review(cfg, streams, now, since=0):
             continue
         try:
             key, kind, sid = parse_alert(line)
+            checks["approved_alerts"] += 1
             src, _, dst, dport = key
             require(wan.allows(src, dst, at))
         except BAD_ROW:
@@ -267,8 +275,10 @@ def review(cfg, streams, now, since=0):
             continue
         matches = [f for f in flows.get(key, ()) if f.start - SECOND <= at <= f.end + SECOND]
         if len(matches) != 1:
+            checks["ambiguous" if matches else "unmatched"] += 1
             reasons["No unique Zeek WAN handshake"] += 1
             continue
+        checks["correlated"] += 1
         groups[(src, dst, kind, sid if kind == "exploit" else 0)].append((at, dport))
 
     if cfg.auth_host:
@@ -295,6 +305,7 @@ def review(cfg, streams, now, since=0):
             reasons["Unmatched authentication events"] += 1
             continue
         auth_groups[(key[0], matches[0].dst, key[2])].append(at)
+        checks["matched_logins"] += 1
 
     eligible = list(auth_candidates(auth_groups))
     watch = set()
