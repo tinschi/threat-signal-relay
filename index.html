@@ -1,0 +1,174 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070e19">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>ThreatSignalRelay · Self-hosted AbuseIPDB and DShield reporter</title>
+  <meta name="description" content="Report pfSense and OPNsense firewall blocks to SANS DShield. Check Zeek, Suricata and Cowrie evidence for AbuseIPDB. Try six cases and set up Docker in preview.">
+  <link rel="canonical" href="https://tinschi.github.io/threat-signal-relay/">
+  <meta property="og:url" content="https://tinschi.github.io/threat-signal-relay/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ThreatSignalRelay · Report threats with evidence">
+  <meta property="og:description" content="Explore six reporting decisions for AbuseIPDB and DShield with synthetic firewall and honeypot data.">
+  <meta property="og:image" content="https://tinschi.github.io/threat-signal-relay/preview.png">
+  <meta property="og:image:alt" content="ThreatSignalRelay and an illustrated globe of connected signals">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="world.js"></script>
+  <script defer src="globe.js"></script>
+  <script defer src="replay.js"></script>
+  <script defer src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap bar">
+  <a class="brand" href="#main"><img src="mark.svg" alt="" width="34" height="34"><span>ThreatSignal<em>Relay</em></span></a>
+  <nav aria-label="Main" id="nav">
+    <a href="#demo">Interactive demo</a><a href="#setup">Setup</a><a href="#screens">Screenshots</a><a href="#faq">FAQ</a><a href="#downloads">Downloads</a>
+  </nav>
+  <a class="github" href="https://github.com/tinschi/threat-signal-relay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8v8m12-8v2a2 2 0 0 1-2 2h-6a4 4 0 0 0-4 4"/><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="6" cy="19" r="3"/></svg>GitHub<span aria-hidden="true">↗</span></a>
+  <button class="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+</div></header>
+<main id="main">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="intro">
+        <a class="version" href="#downloads"><i></i>v0.14<span aria-hidden="true">/</span> Work in progress</a>
+        <h1>Report threats<br><em>with evidence.</em></h1>
+        <p>ThreatSignalRelay checks firewall and honeypot activity before reporting it to <strong>AbuseIPDB</strong> or <strong>SANS DShield</strong>. Run it on your own hardware with Docker.</p>
+        <div class="buttons">
+          <a class="btn primary" href="#demo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Try the demo</a>
+          <a class="btn" href="#setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 7 7-7 7m10 0h8"/></svg>Quick start</a>
+        </div>
+        <div class="assurance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5zM8 11l3 3 5-5"/></svg>Open source <span>·</span> Preview by default <span>·</span> No keys to try</div>
+      </div>
+      <div class="orbit" aria-hidden="true">
+        <canvas id="earth" width="1360" height="1120"></canvas>
+      </div>
+    </div>
+  </section>
+  <div class="integrations">
+    <div class="wrap signals">
+      <span class="micro">Works with</span>
+      <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M2 15h20M12 4v5m-6 0v6m12-6v6m-6 0v5"/></svg>pfSense</span>
+      <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10"/></svg>OPNsense</span>
+      <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12q11-16 22 0-11 16-22 0z"/><circle cx="12" cy="12" r="3"/></svg>Zeek</span>
+      <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 4 18 4-9h5"/></svg>Suricata</span>
+      <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 8 4 4-4 4m7 0h5"/></svg>Cowrie</span>
+      <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>Grafana</span>
+    </div>
+  </div>
+  <section class="wrap section" id="demo">
+    <div class="micro cap">Interactive demo</div>
+    <div class="heading"><h2>Would it report?</h2><p>Follow five minutes of evidence in seconds. Every result comes from the reporter's own rules, using synthetic data.</p></div>
+    <div class="console">
+      <div class="controls">
+        <label>Scenario<select id="case">
+          <option value="logins">Scan followed by failed logins</option>
+          <option value="single">Repeated alerts on one port</option>
+          <option value="scan">Scan across two ports</option>
+          <option value="block">Firewall blocks the first SYN</option>
+          <option value="incomplete">Incomplete TCP handshake</option>
+          <option value="ownership">Destination outside the owned WAN</option>
+        </select></label>
+        <fieldset><legend>Minimum scan ports</legend><div class="toggle" id="threshold">
+          <button type="button" value="1" aria-pressed="false">1</button>
+          <button type="button" value="2" aria-pressed="true">2 · Default</button>
+        </div></fieldset>
+        <div class="mode"><i></i>Simulation only</div>
+      </div>
+      <noscript>Enable JavaScript for the six simulations or read the <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md">expected outcomes</a>.</noscript>
+      <div id="result" aria-live="polite" aria-atomic="true">
+        <div class="metrics" id="metrics"></div>
+        <ol id="timeline" aria-label="Five minute timeline"></ol>
+        <div class="decisions">
+          <article id="abuse"><div>AbuseIPDB</div><h3></h3><p></p></article>
+          <article id="dshield"><div>SANS DShield</div><h3></h3><p></p></article>
+        </div>
+      </div>
+      <div class="footnote"><span>No uploads or live submissions.</span><a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/reporter.md#decision-rules">Read the decision rules ↗</a></div>
+    </div>
+  </section>
+  <section class="wrap section split" id="setup">
+    <div><div class="micro cap">Quick start</div><h2>Run it locally.</h2>
+      <p>Download and extract the <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.14/ThreatSignalRelay-0.14.zip">project ZIP</a>. Run these commands in the project directory with Docker Compose v2.</p>
+      <p>Both destinations start in preview. Live delivery requires a separate terminal command for each provider.</p>
+      <a class="textlink" href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/reporter.md">Full setup guide ↗</a>
+    </div>
+    <div class="quick">
+      <div class="toggle" id="paths" aria-label="Installation method" role="group">
+        <button aria-pressed="true" value="demo">Demo</button>
+        <button aria-pressed="false" value="folder">Log folder</button>
+        <button aria-pressed="false" value="loki">Loki</button>
+      </div>
+      <div class="terminal">
+        <div><span class="micro">Terminal</span><button id="copy" aria-live="polite">Copy commands</button></div>
+        <pre><code id="commands">docker compose up -d --build</code></pre>
+      </div>
+      <div id="tips" aria-live="polite">
+        <p id="demo-tip">Open <code>http://127.0.0.1:8787</code> on the Docker host. Choose <b>Test mode</b>. No logs, credentials or setup code required.</p>
+        <p id="folder-tip" hidden>First supply <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/sources.md">trusted WAN logs</a> in <code>local/sources/</code>. Use <code>filter.log</code> for DShield or Zeek <code>conn.log</code> plus Suricata <code>eve.json</code> for AbuseIPDB. Press Enter for local files and open the private link. Inspect the folder, verify WAN ownership, run checks and save preview.</p>
+        <p id="loki-tip" hidden>Enter a trusted <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/reporter.md#evidence-inputs">Loki base URL</a> reachable from Docker, without credentials. Open the private link. Inspect labels, verify WAN ownership, run checks and save preview. A reduced dashboard feed cannot authorize a report.</p>
+      </div>
+    </div>
+  </section>
+  <section class="wrap section" id="screens">
+    <div class="micro cap">Screenshots</div>
+    <div class="heading"><h2>Explore the workspace.</h2><p>The reporter makes the decisions. Use the optional dashboard to check patterns, review activity and export Grafana panels.</p></div>
+    <div class="toggle" id="gallery" aria-label="Product screenshots" role="group">
+      <button value="setup" aria-pressed="false">Setup</button>
+      <button value="overview" aria-pressed="true">Overview</button>
+      <button value="builder" aria-pressed="false">Grafana export</button>
+      <button value="lcars" aria-pressed="false">LCARS report</button>
+    </div>
+    <figure>
+      <a id="zoom" href="overview.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot in a new tab"><img src="overview.png" id="shot" loading="lazy" alt="Offline dashboard with sample firewall records and a geographic map" width="1440" height="940"></a>
+      <figcaption><span id="caption">Offline workspace with 2,037 synthetic events and fictional locations.</span><a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/grafana.md">Grafana guide ↗</a></figcaption>
+    </figure>
+  </section>
+  <section class="wrap section split" id="faq">
+    <div><div class="micro cap">FAQ</div><h2>How it works.</h2><p>Every report should make the internet safer. Every false report can make it worse.</p></div>
+    <div class="answers"><details><summary>How can I automatically report attacks to AbuseIPDB?</summary><p>Connect a <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/sources.md">Zeek WAN capture and Suricata alerts or dedicated decoys</a>. Check your public addresses and exclusions. Compare candidates with the original observations in preview. <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/reporter.md#activate-or-stop-one-destination">Enable AbuseIPDB in the terminal</a> only after reviewing the evidence. DShield can stay in preview.</p></details>
+<details><summary>How can I submit pfSense or OPNsense firewall logs to DShield?</summary><p>Supply a <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/sources.md#files-to-supply">compatible filterlog stream</a> from one trusted WAN. TSR checks the interface, direction, public destination and packet details. A blocked inbound SYN can qualify for DShield without Zeek. HTTP delivery alone does not confirm ingestion by the <a href="https://isc.sans.edu/howto.html">SANS Internet Storm Center</a>.</p></details>
+<details><summary>How does TSR reduce false reports from spoofed IP addresses?</summary><p>A blocked SYN or an IDS alert alone cannot qualify for AbuseIPDB. TSR requires one matching, completed TCP handshake with plausible timing on the trusted WAN sensor. It also checks ownership and exclusions. A handshake alone does not establish malicious intent. See the <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/reporter.md#decision-rules">decision rules</a>.</p></details>
+<details><summary>How do I combine Cowrie, Zeek and Suricata?</summary><p>Assign only dedicated decoy ports. Correlate Cowrie failures with the public endpoints and event times seen by Zeek. The <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/collector.md">collector guide</a> also covers OpenCanary, Heralding, Dionaea, Conpot and T-Pot. Only explicit Cowrie failures, including those in T-Pot, count as failed logins.</p></details>
+<details><summary>What if a port scan turns into a brute-force attempt?</summary><p>TSR holds a qualifying scan for five minutes. Three distinct, correlated login failures for the same source, WAN target and protocol within that window outrank the scan. SSH and Telnet are counted separately. <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/reporter.md#test-mode">Replay the case in Test mode</a>.</p></details>
+<details><summary>What has been tested on real networks?</summary><p>The <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md">verification record</a> distinguishes simulated tests, disposable Docker stacks and field observations. No production deployment or live provider acceptance is claimed. <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md#known-limits">Known limits</a> include capture placement, log formats and provider responses.</p></details></div>
+  </section>
+  <section class="wrap section split" id="downloads">
+    <div><div class="micro cap">Downloads</div><h2>Preview v0.14</h2>
+      <p>Work in progress. Tested with synthetic inputs and simulated provider responses. Live acceptance is unverified.</p>
+      <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md" class="textlink">Test history and limits ↗</a>
+    </div>
+    <div class="files">
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.14/ThreatSignalRelay-0.14.zip"><span>Project ZIP<small>Docker reporter, source, examples and dashboards</small></span><b>↓</b></a>
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.14/ThreatSignalRelay-0.14.html"><span>Standalone HTML<small>Download and open locally for offline analysis</small></span><b>↓</b></a>
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.14/SHA256SUMS"><span>SHA256SUMS<small>Checksums for both downloads</small></span><b>↓</b></a>
+      <details><summary>Release history</summary><ol><li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.14">v0.14</a>Try six synthetic reporting scenarios in the browser and compare one-port and two-port decisions</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.13">v0.13</a>Explain how to report firewall and honeypot evidence, reduce false reports and compare the two destinations</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.12">v0.12</a>Add an optional network-isolated log reader for each WAN</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.11">v0.11</a>Replace file-age-only Cowrie readiness with explicit v1 health records</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.10">v0.10</a>Add source health, heartbeat warnings, clock checks and the latest provider outcome to the console</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.09">v0.09</a>Inspect verified events, displaced scans, held decisions and eligible firewall packets during authorized setup checks</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.08">v0.08</a>Separate dedicated TCP ports from SSH and Telnet authentication evidence</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.07">v0.07</a>Show a fixed five-minute test timeline with the final decision for each destination</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.06">v0.06</a>Replay six synthetic reporting scenarios in the console before setup or from the wizard using draft rules</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.05">v0.05</a>Require two distinct destination ports by default for scans and decoy probes</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.04">v0.04</a>Configure one trusted WAN boundary in a four-step browser wizard using a short-lived terminal link</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.03">v0.03</a>Start a portable Docker reporter with a read-only console and interactive setup</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.02">v0.02</a>Map blocked events and highlight the top countries using embedded Natural Earth boundaries</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.01">v0.01</a>Open the offline dashboard in a browser and explore four synthetic firewall sources</li></ol></details>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap">
+  <a href="#main" class="brand"><img src="mark.svg" alt="" width="27" height="27"><span>ThreatSignal<em>Relay</em></span></a>
+  <a href="https://github.com/tinschi/threat-signal-relay/blob/main/LICENSE">AGPL v3</a><a href="https://github.com/tinschi/threat-signal-relay/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/tinschi/threat-signal-relay/security/policy">Security</a><a href="https://github.com/tinschi/threat-signal-relay">GitHub ↗</a>
+  <small>Map data by <a href="https://www.naturalearthdata.com/">Natural Earth</a> · No analytics or third-party scripts</small>
+</div></footer>
+</body>
+</html>
