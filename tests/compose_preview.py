@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Integration test exclusively for the empty, ephemeral GitHub-hosted CI project."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from test_reporter import BASE, DST, SRC, SECOND, flow, packet, alert
+
+if os.environ.get("GITHUB_ACTIONS") != "true" or not os.environ.get("COMPOSE_PROJECT_NAME", "").startswith("tsr-ci-"):
+    sys.exit("This test requires an isolated CI project.")
+
+
+def status():
+    with urlopen("http://127.0.0.1:8787/status.json", timeout=5) as response:
+        return json.load(response)
+
+
+if status()["state"] != "setup":
+    sys.exit("Expected empty test state.")
+ts = (int(time.time()) - 400) * SECOND
+with Path("local/input/events.jsonl").open("x", encoding="utf-8") as output:
+    for kind, (at, line) in {"flow": flow(ts), "packet": packet(ts), "alert": alert(ts)}.items():
+        print(json.dumps(dict(time_ns=at, labels=BASE.streams()[kind], line=line)), file=output)
+answers = ["n", "", "edge", "outside", "", DST, "", "y", "probe", "capture", "external", "n", "y"]
+subprocess.run(["docker", "compose", "run", "--rm", "-T", "--entrypoint", "python", "setup",
+                "-c", "from reporter.setup import wizard; wizard()"], input="\n".join(answers) + "\n",
+               text=True, check=True, stdout=subprocess.DEVNULL)
+for _ in range(50):
+    current = status()
+    if current["state"] == "running":
+        break
+    time.sleep(1)
+assert current["state"] == "running", current["state"]
+assert current["abuseipdb"] == current["dshield"] == "preview"
+assert current["abuse_ready"] == current["dshield_ready"] == 1
+assert current["confirmed"] == current["transported"] == current["queued"] == 0
+assert all(value not in json.dumps(current) for value in (SRC, DST))
+print("Compose loaded guided settings and recognized two independent preview cases. No submissions.")

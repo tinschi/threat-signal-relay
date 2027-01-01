@@ -12,13 +12,15 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      COMPOSE_PROJECT_NAME: tsr-ci-${{ github.run_id }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
       - name: Check source, privacy and offline behavior
         run: |
-          for f in src/*.js bin/*.js tests/*.js tests/*.cjs; do node --check "$f"; done
+          for f in src/*.js bin/*.js reporter/*.js tests/*.js tests/*.cjs; do node --check "$f"; done
           node tests/check-project.cjs
           node --test tests/core.test.js
           node --test tests/geo.test.js
@@ -33,5 +35,15 @@ jobs:
         run: |
           node tests/browser.cjs
           node tests/browser.cjs "dist/ThreatSignalRelay-$(cat VERSION).html"
+      - name: Check the Docker reporter in a disposable project
+        run: |
+          docker compose config --quiet
+          mkdir -p local/input
+          docker compose up --wait --build --wait-timeout 90
+          node tests/console.cjs --compose
+          python3 tests/compose_preview.py
+      - name: Remove disposable test volumes
+        if: always()
+        run: docker compose down -v
       - name: Exercise Grafana, Alloy and Loki with synthetic data
         run: node tests/stack.cjs

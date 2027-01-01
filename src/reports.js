@@ -83,7 +83,8 @@
       const { defaults, overrides } = p.fieldConfig;
       if (p.type === 'stat') {
         p.options.colorMode = lcars ? 'background_solid' : 'value';
-        defaults.color = fixed(theme[p.title]);
+        defaults.color = fixed(theme[p.title] || theme[p.title.startsWith('AbuseIPDB') ? 'Allowed' :
+          p.title.startsWith('DShield') ? 'Records' : 'Blocked']);
       }
       if (p.type === 'timeseries') {
         for (const action of ACTIONS) {
@@ -215,6 +216,17 @@
         'sum(count_over_time(' + selector + filter + ' [$__range])) or vector(0)', label);
     });
     let y = 4;
+    if (include.includes('reporter')) {
+      const stats = [['confirmed', 'AbuseIPDB · confirmed'], ['transported', 'DShield · HTTP delivered'],
+        ['uncertain', 'Uncertain'], ['failed', 'Failed']];
+      stats.forEach(([key, title], i) => {
+        const p = panel(board, 'stat', title + ' · 24h', i * 6, y, 6, 4, { graphMode: 'none', textMode: 'value' });
+        p.description = 'Latest reporter poll, rolling 24 hours. DShield counts packets with successful HTTP transport. Ingestion remains unconfirmed.';
+        query(p, 'last_over_time({job="tsr_reporter"} | json | __error__="" | schema="tsr_reporter" | state="running" | keep ' +
+          key + ' | unwrap ' + key + ' | __error__="" [5m])', title);
+      });
+      y += 4;
+    }
     if (include.includes('map')) {
       const { map, countries } = mapPanels(board, y, palette, true);
       const blocked = selector + ' | action="Blocked"';

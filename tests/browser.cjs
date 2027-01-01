@@ -124,6 +124,10 @@ async function run() {
     assert.equal(live.__inputs[0].pluginId, 'loki');
     assert.ok(live.tags.includes('LCARS'));
     assert.equal(live.panels.length, 7);
+    await page.check('#include-reporter');
+    const reporter = JSON.parse(await download());
+    assert.equal(reporter.panels.filter(p => p.targets[0].expr.includes('tsr_reporter')).length, 4);
+    await page.uncheck('#include-reporter');
     await page.click('#data-menu');
     await page.click('#clear-data');
     await page.check('[name="format"][value="snapshot"]');

@@ -274,6 +274,8 @@
   function renderReport() {
     const s = summary, mode = format(), live = mode === 'loki';
     const includeMap = $('include-map');
+    $('include-reporter-label').hidden = !live;
+    if (!live) $('include-reporter').checked = false;
     includeMap.disabled = !live && !s.map.located && !s.map.identified;
     if (includeMap.disabled) includeMap.checked = false;
     $('export-geo').textContent = live ? 'Map panels need a TSR stream enriched with --mmdb.' :
@@ -306,7 +308,7 @@
     ];
     $('report-preview').innerHTML = items.map(([name, value]) => `<div>${name}<b>${value}</b></div>`).join('');
     $('report-help').textContent = live ?
-      'This template reads the TSR JSONL schema from Loki. In Grafana, import the JSON and select your Loki source. Set up ingestion separately as described in the README.' :
+      'Import the JSON in Grafana and select your Loki source. Set up ingestion separately. Reporter status requires the separate tsr_reporter job. Demo events never enter the reporter.' :
       (!s.total ? 'Select or import events first.' :
         'Includes the firewall and time range shown above. Event table searches do not apply. No IP addresses are exported. ' +
         (mode === 'html' ? 'Open the file locally and use Print to save a PDF.' : 'In Grafana, go to Dashboards → New → Import and upload the JSON file.'));

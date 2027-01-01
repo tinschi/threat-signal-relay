@@ -143,6 +143,7 @@
           <label><input checked type="checkbox" value="firewalls"> Firewall types</label>
           <label><input checked type="checkbox" value="protocols"> Protocols</label>
           <label><input id="include-map" type="checkbox" value="map"> Map and countries</label>
+          <label id="include-reporter-label" hidden><input id="include-reporter" type="checkbox" value="reporter"> Reporter status</label>
         </fieldset>
         <p id="export-geo" class="muted"></p>
       </article>
@@ -186,14 +187,14 @@
           <p>For times without a zone, enter the firewall’s offset as ±HH:MM. Yearless records use the file date or import time to infer the year. Missing timestamps use import time.</p>
           <button class="quiet" id="manage-data" data-icon="layers">Manage data</button>
         </article>
-        <article class="card pad"><h2>Reporting is off</h2>
-          <p>Firewall logs are observations. They cannot establish a verified attack on their own. This version never submits abuse reports or connects to a firewall.</p>
+        <article class="card pad"><h2>Offline workspace</h2>
+          <p>This workspace never submits events. The separate Docker reporter accepts only configured evidence feeds. A blocked SYN can qualify for SANS DShield. TSR requires a completed TCP handshake and supporting evidence for AbuseIPDB.</p>
           <p>Reports contain aggregate counts and timestamps. Optional map exports add approximate source regions and countries. No raw lines, IP addresses, profile names or credentials are exported.</p>
         </article>
       </div>
     </section>
   </main>
-  <footer class="wrap"><span>Observe. Correlate. Report.</span><span data-icon="lock">External reporting off</span></footer>
+  <footer class="wrap"><span>Observe. Correlate. Report.</span><span data-icon="lock">Offline analysis only</span></footer>
 
   <dialog id="import-dialog" aria-labelledby="import-title">
     <div class="dialog-heading"><h2 id="import-title">Import firewall logs</h2><button class="icon" aria-label="Close import" data-close data-icon="close"></button></div>

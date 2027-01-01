@@ -20,6 +20,10 @@ No file is required for the synthetic demo.
   `local/GeoLite2-City.mmdb` on success. Run it in a private directory.
   The key stays out of command arguments, configuration files and the browser.
   Never paste it into a log or share it with the project.
+- With the Docker image built, you can instead run `docker compose run --name tsr-city geoip`.
+  Copy the file with `docker cp tsr-city:/var/lib/tsr/local/GeoLite2-City.mmdb ./local/`
+  and remove the finished helper with `docker rm tsr-city`. The helper uses its own
+  City volume, separate from the reporter state. Manage old copies on both hosts.
 - Update regularly and remove old copies in line with the terms. For scheduled
   updates use [MaxMind GeoIP Update](https://dev.maxmind.com/geoip/updating-databases/).
   Reload the file or restart the log processor after replacement.

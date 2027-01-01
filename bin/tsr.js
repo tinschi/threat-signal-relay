@@ -14,7 +14,7 @@ const help = [
   '',
   'node bin/tsr.js --demo [--format grafana|html]',
   'node bin/tsr.js --firewall TYPE [--input PATH] [--offset +00:00] [--format grafana|html|jsonl]',
-  'node bin/tsr.js --format loki [--palette lcars]',
+  'node bin/tsr.js --format loki [--palette lcars] [--map] [--reporter]',
   'Use --map for demo or Loki panels. For local inputs, --mmdb PATH enables maps or coarse JSONL fields.',
   'Dashboard and HTML exports support --palette standard (default) or --palette lcars.',
   '',
@@ -77,7 +77,7 @@ async function main() {
     const flag = { type: 'boolean' };
     opts = parseArgs({ options: {
       firewall: string, input: string, offset: string, format: string, palette: string, demo: flag, help: flag, version: flag,
-      map: flag, mmdb: string
+      map: flag, mmdb: string, reporter: flag
     } }).values;
   } catch { throw new core.Invalid('Invalid arguments. Run with --help.'); }
   if (opts.help) return console.log(help);
@@ -90,9 +90,12 @@ async function main() {
   if (!['grafana', 'html', 'jsonl', 'loki'].includes(format)) throw new core.Invalid('Unknown format. Run with --help.');
   if (opts.mmdb !== undefined && (!opts.mmdb || opts.demo || format === 'loki')) throw new core.Invalid('Use --mmdb PATH with firewall logs only.');
   if (opts.map && !opts.demo && format !== 'loki') throw new core.Invalid('Use --mmdb PATH to map local logs.');
-  const include = opts.map || opts.mmdb ? [...report.sections, 'map'] : report.sections;
+  if (opts.reporter && format !== 'loki') throw new core.Invalid('Reporter status requires a Loki template.');
+  const include = [...report.sections];
+  if (opts.map || opts.mmdb) include.push('map');
+  if (opts.reporter) include.push('reporter');
   if (format === 'loki') {
-    if (Object.keys(opts).some(k => !['format', 'palette', 'map'].includes(k))) throw new core.Invalid('Loki templates do not take log input.');
+    if (Object.keys(opts).some(k => !['format', 'palette', 'map', 'reporter'].includes(k))) throw new core.Invalid('Loki templates do not take log input.');
     return write(JSON.stringify(report.lokiDashboard(include, palette), null, 2) + '\n');
   }
   let events;

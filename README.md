@@ -2,14 +2,44 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.02** is an offline firewall log viewer and report builder.
-Compare activity across firewall types, inspect individual decisions and export
-aggregate reports for Grafana. No account, installation or internet connection
-is required for the browser app.
+**ThreatSignalRelay (TSR) 0.03** is a self-hosted reporter for **AbuseIPDB** and
+**SANS DShield**. Review evidence, see why a submission is held and enable
+each destination separately. Both start in **preview**. No API keys are needed
+to get started. Grafana and GeoLite2 are optional.
 
 > Every report should make the internet safer. Every false report can make it worse.
 
-## Open the demo
+## Start the reporter
+
+Extract the project on a host with Docker Compose v2. From the project directory run
+
+```sh
+docker compose up -d --build
+docker compose run --rm setup
+```
+
+Open `http://127.0.0.1:8787`. The console binds to the
+Docker host's loopback interface. For a remote machine, use a protected tunnel.
+The guided setup connects one trusted WAN boundary at a time. Choose existing
+Loki streams or a rolling local file. No TrueNAS-specific paths, database
+server, public ports, device logins or privileged containers are required.
+
+| Destination | Required evidence | What a successful response means |
+| --- | --- | --- |
+| AbuseIPDB | Owned WAN target, approved alert or designated decoy, one matching Zeek TCP handshake, rank and cooldown checks | API returned the submitted address |
+| SANS DShield | Eligible inbound block on the configured WAN interface and owned destination | HTTP delivery only. Verify ingestion separately |
+
+A firewall that drops the initial SYN protects the service. That event may
+qualify for DShield. It cannot provide the completed handshake TSR requires
+for AbuseIPDB. An isolated decoy can supply additional evidence. No honeypot
+is installed by this project. The optional sanitized Cowrie input is off by default.
+
+**Before enabling delivery**, read the [reporter guide](docs/reporter.md),
+validate your labels, timestamps, WAN ownership and exclusions, and inspect
+both previews. This is an early release with synthetic integration tests.
+No live provider submission is part of the test suite.
+
+## Open the offline workspace
 
 1. Download and extract the source archive, then open [index.html](index.html)
    in a modern browser. Keep the `src` folder next to it. A standalone HTML build
@@ -67,10 +97,11 @@ to the optional CLI.
 
 ## Privacy and evidence
 
-**No active abuse reporting is implemented in 0.02.** A firewall decision alone
-cannot identify a verified attack. TSR does not treat an interface name as WAN
-proof. It makes no reputation lookups and never sends logs to AbuseIPDB or DShield.
-Honeypot ingestion is outside this version.
+The Docker reporter is the only component that can submit events. It reads
+trusted feeds independently of browser imports. It retains a private SQLite
+ledger and never uses a location, reputation score or firewall label as proof.
+The console shows aggregate results without source addresses. The offline
+workspace and the Node CLI have no connection to the submission queue.
 
 The browser holds event rows in memory and masks imported IPs by default.
 Masking is a display option. Saved profiles use browser local storage where
@@ -83,14 +114,15 @@ and requires its own access controls and retention policy.
 
 ## Optional command line
 
-Use Node.js 22 or newer. The app and CLI have no third-party runtime dependencies.
+Use Node.js 22 or newer for optional offline exports. The Docker reporter uses
+Python 3.12 or newer and the standard library.
 The following commands use a POSIX shell and write files outside the source tree.
 
 ```sh
 node bin/tsr.js --demo --palette lcars > ../demo-dashboard.json
 node bin/tsr.js --firewall pfsense --input ../firewall.log --format html > ../report.html
 node bin/tsr.js --firewall ufw --format jsonl < ../ufw.log > ../events.jsonl
-node bin/tsr.js --format loki --palette lcars > ../loki-dashboard.json
+node bin/tsr.js --format loki --palette lcars --map --reporter > ../loki-dashboard.json
 node bin/tsr.js --help
 ```
 
@@ -112,9 +144,9 @@ browser and integration checks use Playwright with Chromium. The stack check
 also requires Docker on Linux. See the [test workflow](.github/workflows/checks.yml).
 
 The browser and CLI share [input adapters](src/core.js) and
-[report generators](src/reports.js). Each adapter emits a normalized observation.
-Keep future authentication evidence separate from firewall observations and
-correlate it explicitly before considering an external report.
+[report generators](src/reports.js). The [reporter policy](reporter/policy.py)
+evaluates the original evidence and keeps the [delivery ledger](reporter/delivery.py)
+separate. The reduced dashboard stream cannot be used to reconstruct submissions.
 
 When contributing, include synthetic fixtures, update the [changelog](CHANGELOG.md)
 and keep the interface, documentation and commit messages in English.

@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Read-only local console and single-writer reporter worker."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import threading
+import time
+
+from .config import STATE, PROVIDERS, load, require
+from .delivery import check_queue, ledger, process, totals, utc, paused
+from .inputs import receive, request
+from .policy import review, SECOND
+from .setup import credentials
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = {"/": "reporter/index.html", "/console.css": "reporter/console.css", "/console.js": "reporter/console.js",
+          "/tools/": "index.html", "/LICENSE": "LICENSE"}
+for filename in ("app.js", "core.js", "demo.js", "geo.js", "map.js", "reports.js", "world.js", "mark.svg", "ui.css"):
+    ASSETS["/tools/src/" + filename] = "src/" + filename
+MIME = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+status = {"state": "starting"}
+
+
+def evaluate(db, cfg, now, since, streams, keys, send=request):
+    result = review(cfg, streams, now, since)
+    abuse, packets = process(db, cfg, result, now, keys, send)
+    return dict(state="running", abuseipdb=cfg.abuseipdb, dshield=cfg.dshield, source=cfg.source,
+                wan_ready=result.fresh, dynamic=not cfg.wan_addresses, zeek=bool(cfg.zeek_host),
+                auth_enabled=bool(cfg.auth_host), auth_ready=result.auth_ready,
+                abuse_ready=len(abuse), dshield_ready=packets,
+                abuse_paused=paused(db, "abuseipdb", now), dshield_paused=paused(db, "dshield", now),
+                rows={k: len(v) for k, v in streams.items()}, reasons=dict(result.reasons),
+                examples=[dict(kind=c.kind, categories=list(c.categories), hits=c.hits, time=utc(c.last))
+                          for c in abuse[:5]])
+
+
+def poll():
+    global status
+    previous, db, since = None, None, 0
+    while True:
+        now = time.time_ns()
+        snapshot = {"state": "setup"}
+        try:
+            if db is None:
+                db = ledger(STATE / "reporter.sqlite")
+            if (STATE / "settings.json").is_file():
+                cfg = load()
+                if cfg != previous:
+                    # Any mode, source or policy change creates a new live boundary.
+                    since = now if any(getattr(cfg, p) == "report" for p in PROVIDERS) else 0
+                    check_queue(db, cfg)
+                    previous = cfg
+                keys = {p: credentials(p) for p in PROVIDERS if getattr(cfg, p) == "report"}
+                streams = receive(cfg, now) if cfg.abuseipdb != "off" or cfg.dshield != "off" else {}
+                require(load() == cfg and 0 <= time.time_ns() - now <= 60 * SECOND)
+
+                def checked_send(req, limit):
+                    require(load() == cfg and all(credentials(p) == key for p, key in keys.items())
+                            and 0 <= time.time_ns() - now <= 90 * SECOND)
+                    return request(req, limit)
+
+                snapshot = evaluate(db, cfg, now, since, streams, keys, checked_send)
+            else:
+                previous = None
+            snapshot.update(totals(db, now))
+        except Exception as error:
+            previous = None
+            snapshot = {"state": "paused", "reason": "Input file missing" if isinstance(error, FileNotFoundError)
+                        else "Check input, credentials and storage"}
+            if db is not None:
+                db.close()
+                db = None
+        snapshot.update(time=utc(now), schema="tsr_reporter")
+        status = snapshot
+        # Flat counters only. No raw submissions, addresses, dynamic labels or API responses.
+        print(json.dumps({k: v for k, v in snapshot.items() if isinstance(v, (int, str))}), flush=True)
+        time.sleep(30)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path in ("/status.json", "/health"):
+            value = status if path == "/status.json" else {"state": status["state"]}
+            response = json.dumps(value).encode()
+            mime = "application/json"
+        elif path in ASSETS:
+            asset = ROOT / ASSETS[path]
+            response = asset.read_bytes()
+            mime = MIME.get(asset.suffix, "text/plain")
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(response)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(response)
+
+
+def main():
+    os.umask(0o077)
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The container uses one writer per volume. Prevent two workers sharing a ledger.
+    guard = (STATE / "worker.lock").open("a+b")
+    if os.name == "posix":
+        import fcntl
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        import msvcrt
+        msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+    host = "" if os.environ.get("TSR_BIND") == "all" else "127.0.0.1"
+    with ThreadingHTTPServer((host, 8787), Handler) as server:
+        threading.Thread(target=poll, daemon=True).start()
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+x-tsr: &tsr
+  build: .
+  image: threat-signal-relay:0.03
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+  volumes:
+    - state:/var/lib/tsr
+
+services:
+  reporter:
+    <<: *tsr
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - state:/var/lib/tsr
+      - ./local/input:/var/lib/tsr-input:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8787/health',timeout=3).close()"]
+      start_period: 10s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  setup:
+    <<: *tsr
+    profiles: [tools]
+    network_mode: none
+    entrypoint: ["python", "-m", "reporter.setup"]
+  geoip:
+    <<: *tsr
+    profiles: [tools]
+    volumes:
+      - city:/var/lib/tsr
+    working_dir: /var/lib/tsr
+    entrypoint: ["python", "/opt/tsr/bin/geoip.py"]
+
+volumes:
+  state:
+  city:

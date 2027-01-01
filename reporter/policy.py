@@ -1,0 +1,328 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Pure checks on trusted, source-labelled observations. All times are UTC nanoseconds."""
+from bisect import bisect_right
+from collections import Counter, defaultdict, deque
+from dataclasses import dataclass
+from decimal import Decimal
+import ipaddress
+import re
+
+from .config import decode, ip, port, require
+
+SECOND = 1_000_000_000
+DAY = 86400 * SECOND
+WINDOW = 1800 * SECOND
+HOLD = 300 * SECOND
+HEARTBEAT = 150 * SECOND
+WAN_GAP = 180 * SECOND
+ESCALATE = 930 * SECOND
+FAST = re.compile(
+    r"^\[1:([0-9]{1,10}):[0-9]+\]\s+(.{1,250}?)\s+\[Classification:\s*[^\]]+\]"
+    r"\s+\[Priority:\s*([1-3])\]\s+\{TCP\}\s+(\S+)\s+->\s+(\S+)$"
+)
+# Match an operator-reviewed identifier AND signature family. No rule payloads.
+APPROVED = {2044008: "ET EXPLOIT Realtek SDK - Command Execution/Backdoor Access Inbound"}
+
+
+@dataclass(frozen=True)
+class Flow:
+    src: str
+    sport: int
+    dst: str
+    dport: int
+    start: int
+    end: int
+    uid: str
+
+
+@dataclass(frozen=True)
+class Candidate:
+    src: str
+    kind: str
+    rank: int
+    categories: tuple
+    ports: tuple
+    first: int
+    last: int
+    hits: int
+    sid: int = 0
+
+
+@dataclass
+class Review:
+    candidates: list
+    packets: dict
+    reasons: Counter
+    owned: set
+    fresh: bool
+    auth_ready: bool
+
+
+def targets(line):
+    require(line.startswith("WAN_TARGETS_V1 "))
+    values = line.removeprefix("WAN_TARGETS_V1 ").strip().split(",")
+    require(1 <= len(values) <= 16)
+    return frozenset(str(ip(v.strip())) for v in values)
+
+
+class Wan:
+    def __init__(self, cfg, snapshots, now):
+        self.fixed = {str(ip(a)) for a in cfg.wan_addresses}
+        self.own = set(self.fixed)
+        self.exclude = [ipaddress.ip_network(s) for s in cfg.exclusions]
+        points = {}
+        for at, line in snapshots:
+            if at > now:
+                continue
+            try:
+                current = targets(line)
+                self.own.update(current)
+            except ValueError:
+                current = None
+            points[at] = current if points.get(at, current) == current else None
+        self.times = sorted(points)
+        self.points = points
+        self.fresh = bool(self.fixed or (self.times and now - self.times[-1] <= WAN_GAP and points[self.times[-1]]))
+
+    def allows(self, src, dst, at):
+        a, b = ip(src), ip(dst)
+        if a.version != b.version or str(a) in self.own or any(a in net for net in self.exclude):
+            return False
+        if self.fixed:
+            return str(b) in self.fixed
+        i = bisect_right(self.times, at)
+        if i == 0 or i == len(self.times):
+            return False
+        left, right = self.times[i - 1:i + 1]
+        before = self.points[left]
+        return bool(before and right - left <= WAN_GAP and before == self.points[right] and str(b) in before)
+
+
+def endpoint(row, side):
+    nested = row.get("id", {})
+    require(isinstance(nested, dict))
+
+    def unique(suffix, parse):
+        key = side + "_" + suffix
+        found = [parse(row[p + key]) for p in ("id.", "id_") if p + key in row]
+        if key in nested:
+            found.append(parse(nested[key]))
+        require(len(set(found)) == 1)
+        return found[0]
+    return str(unique("h", ip)), unique("p", port)
+
+
+def seconds(value):
+    require(type(value) in (float, int, str) and re.fullmatch(r"[0-9]{1,11}(?:\.[0-9]{1,12})?", str(value)))
+    return int(Decimal(str(value)) * SECOND)
+
+
+def parse_flow(line, cfg, now):
+    row = decode(line)
+    require(isinstance(row, dict) and row.get("proto") == "tcp")
+    require(row.get("capture_node") == cfg.zeek_node and row.get("capture_interface") == cfg.zeek_interface)
+    hist = row["history"]
+    require(isinstance(hist, str) and re.fullmatch(r"S+h+A[a-zA-Z]*", hist) and not re.search("[cCgGiIqQ]", hist))
+    require(type(row["missed_bytes"]) is int and row["missed_bytes"] == 0)
+    require(row["conn_state"] in ("SF", "S1", "S2", "S3", "RSTO", "RSTR"))
+    uid = row["uid"]
+    require(isinstance(uid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", uid))
+    start, duration = seconds(row["ts"]), seconds(row["duration"])
+    require(start > 0 and duration <= 3600 * SECOND and start + duration <= now + SECOND)
+    return Flow(*endpoint(row, "orig"), *endpoint(row, "resp"), start, start + duration, uid)
+
+
+def parse_alert(line):
+    match = FAST.fullmatch(line)
+    require(match)
+    sid, signature, priority, source, target = match.groups()
+    sid = int(sid)
+    require(sid > 0 and not any(s in signature.upper() for s in
+                               ("COMPROMISED", "REPUTATION", "BLACKLIST", "KNOWN HOSTILE", "KNOWN BAD")))
+    if signature.startswith("ET SCAN "):
+        kind = "scan"
+    else:
+        require(int(priority) <= 2 and sid in APPROVED and signature.startswith(APPROVED[sid]))
+        kind = "exploit"
+
+    def split(text):
+        host, number = text.rsplit(":", 1)
+        if host.startswith("[") and host.endswith("]"):
+            host = host[1:-1]
+        return str(ip(host)), port(number)
+    return (*split(source), *split(target)), kind, sid
+
+
+def parse_packet(line, cfg, at, wan):
+    cols = line.split(",")
+    require(cols[4:8] == [cfg.wan_interface, "match", "block", "in"])
+    require(cols[8] in ("4", "6"))
+    version = int(cols[8])
+    number, name, i = (15, 16, 18) if version == 4 else (13, 12, 15)
+    require((cols[number], cols[name].lower()) in (("6", "tcp"), ("17", "udp")))
+    proto = int(cols[number])
+    src, dst = ip(cols[i]), ip(cols[i + 1])
+    require(src.version == dst.version == version and wan.allows(str(src), str(dst), at))
+    sport, dport = port(cols[i + 2]), port(cols[i + 3])
+    if proto == 6:
+        require("S" in cols[i + 5] and set(cols[i + 5]) <= set("SEW"))
+    else:
+        require(sport not in (53, 67, 68, 123, 443, 546, 547, 1900, 5353))
+    return dict(time=at // SECOND, sip=str(src), dip=str(dst), sport=str(sport), dport=str(dport),
+                proto=proto, version=version, flags="S" if proto == 6 else "")
+
+
+def parse_auth(line, seen, now, since, cfg):
+    row = decode(line)
+    require(isinstance(row, dict) and type(row["v"]) is int and row["v"] == 1)
+    at = row["ts"]
+    require(type(at) is int and since <= at <= min(now, seen + 2 * SECOND) and seen - at <= HOLD)
+    if row["kind"] == "heartbeat":
+        require(set(row) == {"v", "ts", "kind", "ready"} and type(row["ready"]) is bool)
+    else:
+        require(set(row) == {"v", "ts", "kind", "id", "session_start", "ip", "sport", "dport"})
+        require(row["kind"] == "login_failed" and isinstance(row["id"], str) and re.fullmatch("[0-9a-f]{64}", row["id"]))
+        require(type(row["sport"]) is int and port(row["sport"]))
+        require(type(row["dport"]) is int and row["dport"] in cfg.decoy_ports)
+        start = row["session_start"]
+        require(type(start) is int and since <= start <= at and at - start <= 3600 * SECOND)
+        row["ip"] = str(ip(row["ip"]))
+    return row
+
+
+def auth_candidates(groups):
+    by_source = defaultdict(list)
+    for (src, dst, service), times in groups.items():
+        window, best = deque(), None
+        for ts in sorted(times):
+            window.append(ts)
+            while ts - window[0] > HOLD:
+                window.popleft()
+            if len(window) >= 3:
+                best = Candidate(src, "failed logins", 2, (18, 22) if service == 22 else (18,),
+                                 (service,), window[0], ts, len(window))
+        if best:
+            by_source[src].append(best)
+    for src, items in by_source.items():
+        best = {c.ports[0]: c for c in sorted(items, key=lambda x: (x.hits, x.last))}
+        if len(best) == 1:
+            yield next(iter(best.values()))
+        else:
+            yield Candidate(src, "failed logins", 2, (18, 22), (22, 23), min(c.first for c in best.values()),
+                            max(c.last for c in best.values()), sum(c.hits for c in best.values()))
+
+
+BAD_ROW = (KeyError, ValueError, IndexError, TypeError, RecursionError)
+
+
+def review(cfg, streams, now, since=0):
+    """Recompute the evidence window on each poll so late connections can qualify."""
+    reasons = Counter()
+    wan = Wan(cfg, streams.get("wan", []), now)
+    cutoff = max(now - WINDOW, since)
+    packets, auth, pulses = {}, {}, {}
+    flows = defaultdict(set)
+    by_uid = {}
+    groups = defaultdict(list)
+    sessions = defaultdict(list)
+    auth_groups = defaultdict(list)
+    require(now >= since)
+
+    for at, line in streams.get("packet", []):
+        if cfg.dshield == "off" or not max(since, now - 900 * SECOND) <= at <= now:
+            continue
+        try:
+            packet = parse_packet(line, cfg, at, wan)
+            packets[(at, *packet.values())] = packet
+        except BAD_ROW:
+            reasons["Excluded firewall packets"] += 1
+    if cfg.abuseipdb == "off":
+        return Review([], packets, reasons, wan.own, wan.fresh, False)
+
+    for seen, line in streams.get("flow", []):
+        try:
+            f = parse_flow(line, cfg, now)
+            require(f.end <= seen + 2 * SECOND and seen <= now)
+            require(f.start >= cutoff and wan.allows(f.src, f.dst, f.start))
+        except BAD_ROW:
+            continue
+        # A conflicting UID makes the batch unsafe even if one of the records looks valid.
+        require(f.uid not in by_uid or by_uid[f.uid] == f)
+        by_uid[f.uid] = f
+        flows[(f.src, f.sport, f.dst, f.dport)].add(f)
+    for f in by_uid.values():
+        if f.dport in cfg.decoy_ports:
+            sessions[(f.src, f.sport, f.dport)].append(f)
+            groups[(f.src, f.dst, "decoy connection", 0)].append((f.start, f.dport))
+
+    for at, line in set(streams.get("alert", [])):
+        if not cutoff <= at <= now - 10 * SECOND:
+            continue
+        try:
+            key, kind, sid = parse_alert(line)
+            src, _, dst, dport = key
+            require(wan.allows(src, dst, at))
+        except BAD_ROW:
+            reasons["Unapproved signature or WAN target"] += 1
+            continue
+        matches = [f for f in flows.get(key, ()) if f.start - SECOND <= at <= f.end + SECOND]
+        if len(matches) != 1:
+            reasons["No unique Zeek WAN handshake"] += 1
+            continue
+        groups[(src, dst, kind, sid if kind == "exploit" else 0)].append((at, dport))
+
+    if cfg.auth_host:
+        for seen, line in streams.get("auth", []):
+            try:
+                entry = parse_auth(line, seen, now, cutoff, cfg)
+            except BAD_ROW:
+                reasons["Rejected authentication records"] += 1
+                continue
+            if entry["kind"] == "heartbeat":
+                at = entry["ts"]
+                pulses[at] = pulses.get(at, True) and entry["ready"]
+            else:
+                key = entry["id"]
+                require(key not in auth or auth[key] == entry)
+                auth[key] = entry
+    fresh_auth = bool(pulses and max(pulses) >= now - HEARTBEAT and pulses[max(pulses)])
+    for entry in auth.values():
+        key = entry["ip"], entry["sport"], entry["dport"]
+        start, at = entry["session_start"], entry["ts"]
+        matches = [f for f in sessions.get(key, ()) if start - 5 * SECOND <= f.start <= start + 2 * SECOND
+                   and f.end >= at - 2 * SECOND and f.start <= at]
+        if len(matches) != 1 or not wan.allows(key[0], matches[0].dst, at):
+            reasons["Unmatched authentication events"] += 1
+            continue
+        auth_groups[(key[0], matches[0].dst, key[2])].append(at)
+
+    eligible = list(auth_candidates(auth_groups))
+    watch = set()
+    for (src, _, kind, sid), hits in groups.items():
+        hits.sort()
+        if kind == "decoy connection":
+            hits = [h for h in hits if h[0] >= hits[-1][0] - 120 * SECOND]
+        ports = tuple(sorted({p for _, p in hits}))
+        strong = kind == "exploit"
+        if not strong:
+            if len(ports) < cfg.scan_ports:
+                reasons["Below distinct port threshold"] += 1
+                continue
+            if set(ports).intersection(cfg.decoy_ports):
+                watch.add(src)
+        eligible.append(Candidate(src, kind, 3 if strong else 1, (15,) if strong else (14,),
+                                  ports, hits[0][0], hits[-1][0], len(hits), sid))
+    best = {}
+    for c in sorted(eligible, key=lambda x: (x.rank, x.last, x.hits, x.ports, x.sid)):
+        best[c.src] = c
+    ready = []
+    for c in best.values():
+        if not wan.fresh:
+            reasons["Stale WAN snapshots"] += 1
+        elif c.rank == 1 and now - c.first < HOLD:
+            reasons["Waiting five minutes for stronger evidence"] += 1
+        elif c.rank == 1 and c.src in watch and not fresh_auth:
+            reasons["Waiting for a fresh authentication feed"] += 1
+        else:
+            ready.append(c)
+    return Review(sorted(ready, key=lambda c: (-c.rank, c.first, c.src)), packets, reasons, wan.own, wan.fresh, fresh_auth)

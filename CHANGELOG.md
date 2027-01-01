@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.03 — 2027-01-01
+
+### Added
+
+- Start a portable Docker reporter with a read-only console and interactive setup.
+- Review AbuseIPDB and SANS DShield independently. Each requires explicit activation.
+- Read trusted Loki streams or a bounded local feed. Validate WAN snapshots, inbound blocks, Suricata signatures and exact Zeek handshakes.
+- Optionally correlate sanitized Cowrie failures by protocol and prefer stronger evidence over pending scans.
+- Persist attempts before transmission. Separate confirmed addresses, HTTP delivery, failures and uncertain results.
+- Include optional reporter counters in the Grafana Loki export.
+
+### Scope
+
+- No live submissions in development or tests. No honeypot deployment, reputation scoring or automated firewall changes.
+
 ## 0.02 — 2027-01-01
 
 ### Added

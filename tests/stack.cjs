@@ -98,18 +98,27 @@ async function run() {
       if (!response.ok) throw new Error('Loki query failed: ' + (await response.text()).slice(0, 200));
       return (await response.json()).data.result;
     }
-    const panels = reports.lokiDashboard(sections).panels;
+    const panels = reports.lokiDashboard([...sections, 'reporter']).panels;
     for (let i = 0; i < 30; i++) {
       if (Number((await query(panels[0].targets[0]))[0]?.value[1]) === records.length) break;
       await delay(1000);
     }
     for (const [i, panel] of panels.entries()) {
+      if (panel.title.startsWith('AbuseIPDB')) {
+        const status = JSON.stringify({ schema: 'tsr_reporter', state: 'running', confirmed: 3, transported: 7, failed: 0, uncertain: 1 });
+        const push = await fetch(loki + '/loki/api/v1/push', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ streams: [{ stream: { job: 'tsr_reporter' }, values: [[String(Date.now()) + '000000', status]] }] }) });
+        assert.ok(push.ok);
+        await delay(1100);
+      }
       const result = await query(panel.targets[0]);
       assert.ok(result.length > 0, 'No data returned for ' + panel.title);
       if (panel.type === 'geomap') {
         assert.equal(result.reduce((n, r) => n + Number(r.value[1]), 0), rows.slice(0, 20).filter(e => e.geo?.cell).length);
       }
       if (!i) assert.equal(Number(result[0].value[1]), records.length);
+      if (panel.title.startsWith('AbuseIPDB')) assert.equal(Number(result[0].value[1]), 3);
+      if (panel.title.startsWith('DShield')) assert.equal(Number(result[0].value[1]), 7);
     }
     console.log('Alloy ingested synthetic events. All ' + panels.length + ' LogQL queries passed.');
   } catch (e) {

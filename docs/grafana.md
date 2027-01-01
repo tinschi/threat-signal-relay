@@ -71,6 +71,25 @@ Firewall log → TSR command line → filtered JSONL → Alloy → Loki → Graf
    [Loki metric queries](https://grafana.com/docs/loki/latest/query/metric_queries/).
    The timeline uses [Grafana's automatic interval](https://grafana.com/docs/grafana/latest/datasources/loki/template-variables/).
 
+## Reporter status
+
+The [Docker reporter](reporter.md) writes a compact JSON status line to
+standard output after each poll. Route only these lines from one reporter
+through a trusted collector to a separate Loki job named `tsr_reporter`.
+For example, select the container's stdout in an existing Alloy setup, unwrap
+the Docker log envelope and assign the job label. Keep the numbers as JSON fields.
+No access to the Docker socket is required by the reporter.
+
+In the offline workspace select **Reports → Grafana with Loki → Reporter status**
+or add `--reporter` to the Loki export command. Four extra panels display the
+most recent running poll in five minutes. They show rolling 24-hour counts of
+confirmed AbuseIPDB addresses, DShield packets delivered by HTTP, failed attempts
+and uncertain outcomes. Missing data stays missing. The DShield counter cannot
+confirm ingestion. Use the local console to verify the current operating mode.
+
+The tactical map uses a separate `tsr` stream. The optional reporter counters
+never depend on location data or a GeoLite2 license.
+
 ## Troubleshooting
 
 - **No events in a local report** — confirm the selected format, check rejected
