@@ -140,6 +140,10 @@ details[open] summary::after { content: "−" }
 .files ol { list-style: none; padding: 0 0 12px }
 .files li { display: flex; align-items: baseline; gap: 16px; color: var(--soft); font-size: 14px; margin: 12px 0 }
 .files li a { flex-shrink: 0; font-family: var(--mono) }
+#support { padding: 38px 0; border-top: 1px solid var(--line); font-size: 15px }
+#support p { margin: 0 0 10px }
+#support p:last-child { margin-bottom: 0 }
+#support .textlink { display: inline-block }
 footer { border-top: 1px solid var(--line); background: #09111d }
 footer .wrap { flex-wrap: wrap; gap: 24px; padding: 35px 0 }
 footer a { color: var(--soft); font-size: 14px }
