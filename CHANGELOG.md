@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Clarify community support and add an optional PayPal link on GitHub and the project website.
+
 ## 0.14 — 2027-01-02
 
 - Try six synthetic reporting scenarios in the browser and compare one-port and two-port decisions.

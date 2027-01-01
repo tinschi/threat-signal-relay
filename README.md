@@ -253,11 +253,15 @@ PowerShell users can write UTF-8 explicitly with `node bin/tsr.js --demo | Set-C
 The CLI reads UTF-8 stdin by default. Diagnostics go to stderr. Check the exit
 code before using an output file. Use `--offset=-05:00` for a negative offset.
 
-## Development
+## Community
+
+This is a community-driven spare-time project. Support is provided on a best-effort basis, as time permits. Contributions, improvements and forks are always welcome.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for a first change, a reproducible
 test case and the release process. Follow [SECURITY.md](SECURITY.md) for
 sensitive issues.
+
+## Development
 
 ```sh
 node --test tests/core.test.js tests/geo.test.js
@@ -304,3 +308,12 @@ The project's original source code is licensed under the
 [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
 The bundled boundaries come from [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) (public domain).
 No third-party location database is included. Third-party tools retain their respective licenses.
+
+## ☕ Support the project
+
+ThreatSignalRelay is developed in my spare time and will always remain free and open source.
+
+If you find it useful and would like to support its continued development,
+feel free to [buy me a cup of Earl Grey](https://paypal.me/ThreatSignalRelay "PayPal"). Hot. 🖖
+
+Every contribution is appreciated, never expected.

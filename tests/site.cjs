@@ -9,6 +9,10 @@ const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 const {VERSION} = require('../src/core');
 const repo = 'https://github.com/tinschi/threat-signal-relay';
+const funding = 'https://paypal.me/ThreatSignalRelay';
+const source = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+assert.equal(source('.github/FUNDING.yml').trim(), 'custom: ["' + funding + '"]');
+assert.ok(source('README.md').includes('](' + funding + ' "PayPal")'));
 const prefix = '/threat-signal-relay/';
 const root = path.resolve(__dirname, '../dist/pages');
 const files = ['index.html','LICENSE','.nojekyll','mark.svg','world.js','globe.js','site.js','site.css',
@@ -62,13 +66,17 @@ async function check(browser, url) {
   assert.ok((await page.locator('.version').innerText()).includes(VERSION));
   assert.equal(await page.locator('#faq details').count(),6);
   assert.equal(await page.locator('#downloads li').count(),Number(VERSION.slice(2)));
+  const tea = page.getByRole('link',{name:/Earl Grey via PayPal/});
+  assert.equal(await tea.getAttribute('href'),funding);
+  assert.equal(await tea.getAttribute('rel'),'noreferrer');
+  assert.ok(source('README.md').includes(await page.locator('#support p').first().innerText()));
   for (const link of await page.locator('a').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')))) {
     if(link.startsWith('#')) assert.equal(await page.locator(link).count(),1,link);
     else if(link.startsWith(repo+'/blob/main/')) {
       const [filename,fragment] = link.slice((repo+'/blob/main/').length).split('#');
       const body = fs.readFileSync(path.join(__dirname,'..',filename),'utf8');
       if(fragment) assert.ok(body.split('\n').some(x=>x.replace(/^#+ /,'').trim().toLowerCase().replaceAll(' ','-')===fragment),link);
-    } else assert.ok(link.startsWith(repo)||files.includes(link)||link.startsWith('https://isc.sans.edu/')||
+    } else assert.ok(link===funding||link.startsWith(repo)||files.includes(link)||link.startsWith('https://isc.sans.edu/')||
           link.startsWith('https://www.naturalearthdata.com/'),link);
   }
   await image('home');
@@ -107,6 +115,10 @@ async function check(browser, url) {
   for(const width of [1440,1024,901,820,721,680,390,320]) {
     await page.setViewportSize({width,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Overflow at '+width);
+    if (process.env.TSR_CAPTURE && (width === 1440 || width === 390)) {
+      await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+      await image('support-'+width);
+    }
     if(width === 390) {
       await page.locator('footer .brand').click();
       await page.evaluate(()=>scrollTo(0,0));
