@@ -42,7 +42,10 @@
     $('access-error').textContent = message;
     $('wizard').reset();
     $('code').value = '';
-    for (const id of ['source-name', 'suggestions', 'checks', 'counters', 'found', 'inspector']) $(id).replaceChildren();
+    for (const id of ['source-name', 'suggestions', 'checks', 'counters', 'found', 'inspector',
+      'folder-command', 'folder-files', 'folder-state', 'folder-plan', 'interfaces']) $(id).replaceChildren();
+    $('folder-suggestion').hidden = true;
+    $('folder-apply').onclick = null;
     $('findings').hidden = true;
     page = visited = 1;
   }
@@ -103,11 +106,81 @@
     }
   }
 
+  function displayFolder(data) {
+    const files = $('folder-files');
+    files.replaceChildren();
+    $('interfaces').replaceChildren();
+    $('folder-state').textContent = data?.error || (!data ? 'Choose Inspect source after starting the reader.' :
+      !data.files.length ? 'Reader connected. No supported files found yet.' :
+      'Reader connected · Snapshot ' + data.age + 's old · Last 33 minutes');
+    $('folder-state').classList.toggle('issue', !!data?.error);
+    $('folder-guide').open = !data?.files.length;
+    for (const item of data?.files || []) {
+      const box = el('article');
+      box.append(el('b', item.file, item.issue ? 'issue' : 'ok'));
+      box.append(el('p', item.issue || item.count.toLocaleString('en-US') + (item.count === 1 ? ' record' : ' records') +
+        (item.ignored ? ' · ' + item.ignored.toLocaleString('en-US') + ' ignored' : '')));
+      files.append(box);
+    }
+    for (const iface of data?.interfaces || []) {
+      const button = el('button', 'Use ' + iface, 'quiet');
+      button.type = 'button';
+      button.onclick = () => {
+        $('wan_interface').value = iface;
+        $('ownership').checked = false;
+        receipt = null;
+        clearProblem();
+      };
+      $('interfaces').append(button);
+    }
+    $('interfaces').hidden = !$('interfaces').childElementCount;
+    const detected = new Set((data?.files || []).filter(file => !file.issue).map(file => file.kind));
+    const inputs = [];
+    if (detected.has('packet')) inputs.push('Firewall blocks');
+    if (detected.has('flow')) inputs.push('Zeek');
+    if (detected.has('alert') && detected.has('flow')) inputs.push('Suricata');
+    const unique = data?.interfaces.length === 1 ? data.interfaces[0] : '';
+    if (unique) inputs.push('Interface ' + unique);
+    $('folder-suggestion').hidden = !inputs.length || session.locked ||
+      data.files.some(item => item.issue && ['packet', 'flow', 'alert'].includes(item.kind));
+    $('folder-plan').textContent = inputs.join(' · ') + '. Review WAN ownership and capture settings before saving.';
+    $('folder-apply').onclick = () => {
+      if (!session) return;
+      if (unique) $('wan_interface').value = unique;
+      const has = key => data.files.some(item => item.kind === key);
+      if (session.fresh_setup || has('packet')) $('folder_packets').checked = has('packet');
+      if (has('flow')) {
+        $('zeek').checked = true;
+        if (session.fresh_setup || has('alert')) $('folder_alerts').checked = has('alert');
+        const [node, iface] = data.captures.length === 1 ? data.captures[0] : ['wan', $('wan_interface').value];
+        if (data.captures.length <= 1) {
+          $('zeek_node').value = node;
+          $('zeek_interface').value = iface;
+        }
+      }
+      $('ownership').checked = false;
+      receipt = null;
+      clearProblem();
+      conditional();
+      $('folder-suggestion').hidden = true;
+      $('folder-state').textContent = 'Suggestions applied to this draft. Review the interface and the Evidence step.';
+    };
+  }
+
   function updateSource() {
-    const loki = $('loki').checked;
+    const loki = $('loki').checked, folder = $('folder').checked;
     const root = session.profile ? 'local/' + session.profile : 'local';
-    $('source-name').textContent = loki ? session.loki : root + '/input/events.jsonl';
-    $('source-hint').textContent = loki ? 'Authorized from the terminal. Check the latest records for each application.' :
+    for (const part of document.querySelectorAll('.external-label')) part.hidden = folder;
+    for (const id of ['folder-details', 'alert-source', 'folder-zeek', 'folder-login']) $(id).hidden = !folder;
+    $('interfaces').hidden = !folder || !$('interfaces').childElementCount;
+    $('firewall-heading').textContent = folder ? 'Verify the firewall boundary' : 'Firewall labels';
+    $('firewall-help').textContent = folder ? 'Verify the public interface yourself. Detected interfaces can include internal traffic.' :
+      'Match the collector labels exactly. Only select a WAN interface you have verified.';
+    $('kit-help').textContent = folder ? 'The private kit lists the files for your selected feeds and includes any required local helpers.' :
+      'The private kit includes your labels, required files, an Alloy example and a WAN snapshot script for dynamic BSD firewalls.';
+    $('source-name').textContent = loki ? session.loki : root + (folder ? '/sources/' : '/input/events.jsonl');
+    $('source-hint').textContent = folder ? 'Dedicated WAN folder on the Docker host. Labels are assigned locally.' :
+      loki ? 'Authorized from the terminal. Check the latest records for each application.' :
       session.loki ? 'Read from the Docker host. Use a complete rolling snapshot.' :
         'Read from the Docker host. To use Loki, authorize its URL when you generate a new link.';
   }
@@ -145,11 +218,15 @@
       session = await api('open');
       session.until = performance.now() + session.remaining * 1000;
       const v = session.values;
+      $('folder-command').textContent = session.folder_command;
+      $('folder_packets').checked = v.folder_packets;
+      $('folder_alerts').checked = v.folder_alerts;
       for (const key of [...labels, ...numbers]) $(key).value = v[key];
       for (const key of ['dynamic', 'zeek', 'cowrie']) $(key).checked = v[key];
       $('static').checked = !v.dynamic;
       $('loki').disabled = !session.loki;
       $(v.source).checked = true;
+      displayFolder(session.folder);
       $('decoy_ports').value = v.decoy_ports.join(', ');
       for (const key of sensors) $(sensorInput(key)).value = (v.sensor_ports[key] || []).join(', ');
       $('ssh').checked = v.auth_ports.includes(22);
@@ -171,7 +248,8 @@
   }
 
   function values() {
-    const out = { source: $('loki').checked ? 'loki' : 'files', dynamic: $('dynamic').checked,
+    const out = { source: $('loki').checked ? 'loki' : $('folder').checked ? 'folder' : 'files', dynamic: $('dynamic').checked,
+      folder_packets: $('folder_packets').checked, folder_alerts: $('folder_alerts').checked,
       zeek: $('zeek').checked, cowrie: $('zeek').checked && $('cowrie').checked,
       wan_addresses: split('wan_addresses'), exclusions: split('exclusions'), decoy_ports: parsePorts('decoy_ports'),
       auth_ports: [], sensor_ports: {} };
@@ -206,6 +284,12 @@
     $('findings').hidden = true;
     $('suggestions').replaceChildren();
     const data = await api('inspect', values());
+    if (!session) return;
+    if ($('folder').checked) {
+      session.folder = data;
+      displayFolder(data);
+      return;
+    }
     const names = { packet: 'Firewall', alert: 'Suricata', wan: 'WAN', flow: 'Zeek', auth: 'Cowrie' };
     const total = data.counts.read || 0;
     $('found').textContent = data.suggestions.length ?
@@ -389,6 +473,12 @@
       updateSource();
       $('findings').hidden = true;
     }
+    if (e.target.id === 'zeek' && $('zeek').checked && $('folder').checked) {
+      const pairs = session.folder?.captures || [];
+      const [node, iface] = pairs.length === 1 ? pairs[0] : ['wan', $('wan_interface').value];
+      if (!$('zeek_node').value) $('zeek_node').value = node;
+      if (!$('zeek_interface').value) $('zeek_interface').value = iface;
+    }
     conditional();
   };
   $('wizard').onsubmit = e => {
@@ -416,18 +506,20 @@
     await api('close');
     reset('Session closed. The link can no longer be used.');
   });
-  $('copy').onclick = async () => {
+  async function copyCommand(button, command) {
     try {
-      await navigator.clipboard.writeText($('command').textContent);
-      $('copy').textContent = 'Copied';
-      setTimeout(() => { $('copy').textContent = 'Copy'; }, 2000);
+      await navigator.clipboard.writeText($(command).textContent);
+      $(button).textContent = 'Copied';
+      setTimeout(() => { $(button).textContent = 'Copy'; }, 2000);
     } catch {
       const range = document.createRange();
-      range.selectNodeContents($('command'));
+      range.selectNodeContents($(command));
       getSelection().removeAllRanges();
       getSelection().addRange(range);
     }
-  };
+  }
+  $('copy').onclick = () => copyCommand('copy', 'command');
+  $('folder-copy').onclick = () => copyCommand('folder-copy', 'folder-command');
   $('unlock').onsubmit = e => {
     e.preventDefault();
     access = $('code').value.trim();

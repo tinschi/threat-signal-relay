@@ -20,7 +20,7 @@ class Perimeter:
         if self.zone not in ZONES or not 1024 <= self.port <= 65535:
             raise ValueError("Choose wan, lan, dmz or other and a port from 1024 to 65535.")
         if self.name and (not re.fullmatch("[a-z][a-z0-9-]{0,30}", self.name)
-                          or re.fullmatch("con|prn|aux|nul|com[0-9]|lpt[0-9]|input|state|monitor|context|collector|intel", self.name)):
+                          or re.fullmatch("con|prn|aux|nul|com[0-9]|lpt[0-9]|input|state|monitor|context|collector|intel|sources|prepared", self.name)):
             raise ValueError("Choose a short name starting with a lowercase letter. Use letters, digits and hyphens.")
         if not self.name and self.zone != "wan":
             raise ValueError("A monitoring perimeter requires a profile name.")
@@ -56,7 +56,7 @@ class Perimeter:
                 raise ValueError("This port is assigned to another local profile.")
         base = root / self.name
         base.mkdir(mode=0o700)
-        for folder in (("monitor",) if self.monitor else ("monitor", "input", "context", "collector")):
+        for folder in (("monitor",) if self.monitor else ("monitor", "input", "context", "collector", "sources")):
             (base / folder).mkdir()
         with (base / "profile.env").open("x", encoding="utf-8", newline="\n") as out:
             out.write(f"COMPOSE_PROJECT_NAME={self.project}\nTSR_PROFILE={self.name}\n"

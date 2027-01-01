@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 x-tsr: &tsr
   build: .
-  image: threat-signal-relay:0.11
+  image: threat-signal-relay:0.12
   environment:
     TSR_PROFILE: "${TSR_PROFILE:-}"
     TSR_ZONE: "${TSR_ZONE:-wan}"
@@ -25,12 +25,22 @@ services:
       - ./local/${TSR_PROFILE:-.}/input:/var/lib/tsr-input:ro
       - ./local/${TSR_PROFILE:-.}/monitor:/monitor:ro
       - intel:/intel:ro
+      - prepared:/prepared:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8787/health',timeout=3).close()"]
       start_period: 10s
       interval: 30s
       timeout: 5s
       retries: 3
+  sources:
+    <<: *tsr
+    profiles: [sources]
+    restart: unless-stopped
+    network_mode: none
+    entrypoint: ["python", "-m", "reporter.folder"]
+    volumes:
+      - ./local/${TSR_PROFILE:-.}/sources:/sources:ro
+      - prepared:/prepared
   setup:
     <<: *tsr
     profiles: [tools]
@@ -55,3 +65,4 @@ volumes:
   state:
   city:
   intel:
+  prepared:

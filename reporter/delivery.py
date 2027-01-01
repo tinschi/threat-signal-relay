@@ -43,6 +43,8 @@ def check_queue(db, cfg):
              cfg.wan_addresses, cfg.exclusions, cfg.filter_app, cfg.wan_app, cfg.facility)
     if cfg.packet_format != "filterlog":
         scope += (cfg.packet_format,)
+    if cfg.source == "folder":
+        scope += (cfg.folder_packets,)
     digest = hashlib.sha256(json.dumps(scope).encode()).hexdigest()
     previous = db.execute("SELECT value FROM settings WHERE name='scope'").fetchone()
     if not previous or previous[0] != digest:

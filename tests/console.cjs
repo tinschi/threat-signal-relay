@@ -18,7 +18,7 @@ async function run() {
       directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tsr-sandbox-'));
       worker = spawn(process.env.TSR_PYTHON || 'python3', ['-m', 'reporter.server'], {
         cwd: path.join(__dirname, '..'), env: { ...process.env, TSR_STATE: directory, TSR_INPUT: directory,
-          TSR_INTEL: directory, TSR_CONTEXT: directory, TSR_MONITOR: directory, TSR_BIND: 'loopback' },
+          TSR_INTEL: directory, TSR_CONTEXT: directory, TSR_MONITOR: directory, TSR_PREPARED: directory, TSR_BIND: 'loopback' },
         windowsHide: true, stdio: ['ignore', 'ignore', 'inherit']
       });
     }
@@ -295,6 +295,50 @@ async function exerciseWizard(page, host, directory) {
   await page.waitForSelector('#access');
   assert.equal(await page.inputValue('#firewall_host'), '');
   assert.ok(!fs.existsSync(path.join(directory, 'setup-access.json')));
+  await page.goto(host + '/setup/#' + grant());
+  await page.waitForSelector('#page1');
+  await page.check('#folder');
+  await page.click('#inspect');
+  await page.getByText(/No fresh folder snapshot/).waitFor();
+  assert.match(await page.innerText('#folder-command'), /--profile sources/);
+  assert.ok(await page.locator('#firewall_host').isHidden());
+  await widths();
+  python([
+    'import sys,time',
+    'sys.path.insert(0,"tests")',
+    'from test_folder import native_files',
+    'from reporter.config import INPUT',
+    'from reporter.folder import publish, snapshot',
+    'now=time.time_ns()',
+    'native_files(INPUT,now-400*10**9)',
+    'publish(INPUT,snapshot(INPUT,now))'
+  ].join('\n'));
+  await page.click('#inspect');
+  await page.getByText('Use outside', {exact:true}).waitFor();
+  assert.doesNotMatch(await page.innerText('#folder-files'), /3000::|private/);
+  await screenshot('wizard-folder');
+  await page.fill('#wan_interface', '');
+  await page.click('#folder-apply');
+  assert.equal(await page.inputValue('#wan_interface'), 'outside');
+  assert.equal(await page.inputValue('#zeek_interface'), 'external');
+  assert.equal(await page.inputValue('#zeek_node'), 'capture');
+  await widths();
+  await page.click('#next');
+  assert.ok(!await page.locator('#ownership').isChecked());
+  await page.check('#ownership');
+  await page.click('#next');
+  assert.ok(await page.locator('#zeek_host').isHidden());
+  assert.ok(await page.locator('#folder_alerts').isChecked());
+  await page.click('#next');
+  await page.getByText('Log folder connected', {exact:true}).waitFor();
+  assert.deepEqual(await page.locator('#counters b').allTextContents(), ['5','1','1','0']);
+  await page.click('#next');
+  await page.waitForSelector('#done');
+  const updated = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8'));
+  assert.equal(updated.source, 'folder');
+  assert.equal(updated.abuseipdb, 'preview');
+  assert.equal(updated.dshield, 'preview');
+  console.log('Folder connection, interface selection, protected WAN verification and preview passed.');
   console.log('Web setup checks, label suggestions, warning navigation, privacy, save and revocation passed.');
 }
 

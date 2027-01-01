@@ -18,6 +18,11 @@ Trusted Loki streams or a local labelled file
 
 ## First start
 
+If you already export firewall or sensor logs, start with the
+[log folder guide](sources.md). It covers the optional reader, automatic
+label assignment and the WAN checks. For Loki or a prepared file, follow
+the steps below.
+
 1. From the extracted folder run `docker compose up -d --build`. Check
    `docker compose ps`. Open `http://127.0.0.1:8787` on the Docker host.
    The read-only console starts with empty counters. The health check covers
@@ -142,7 +147,12 @@ keys untouched. Run the web wizard separately to verify the evidence sources.
 
 ## Evidence inputs
 
-The reporter consumes unmodified message bodies, using **trusted labels**
+**Log folder** reads a [private WAN log folder](sources.md) through a
+network-isolated reader. It keeps selected evidence fields, assigns labels
+locally and uses the same decision rules as the other sources. The terminal
+shortcut is `docker compose run --rm setup folder`.
+
+**Loki** and **Local file** use unmodified message bodies with **trusted labels**
 assigned by a collector. Prevent tenants and untrusted senders from injecting
 records or overriding labels. Never use public syslog, attacker-controlled
 hostnames or forged receipt times as authoritative evidence. Synchronize clocks.
@@ -177,7 +187,7 @@ inside a container refers to that container. Full pages split into smaller time
 ranges. An incomplete query, malformed response or excessive volume pauses the
 poll. The limit is 50,000 matched rows or 32 MiB of message bodies per poll.
 
-**Files** reads `local/input/events.jsonl` through a read-only mount. Have the
+**Local file** reads `local/input/events.jsonl` through a read-only mount. Have the
 trusted collector atomically replace a newline-terminated, UTF-8 snapshot
 covering the most recent 33 minutes, at most 64 MiB. Allow the container user
 (UID 10001) to read it. Each row has an integer `time_ns`, a `labels` object and

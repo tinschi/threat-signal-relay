@@ -9,7 +9,7 @@ import secrets
 from threading import Lock
 import time
 
-from . import setup
+from . import folder, setup
 from .config import LABEL, PROVIDERS, SENSORS, Settings, decode, ip, load
 from .diagnostics import APPLICATIONS, diagnose, failure, inventory
 from .kit import kit
@@ -19,7 +19,7 @@ from .simulation import simulate
 LABELS = {f.name for f in fields(Settings) if f.name.endswith(("_host", "_job", "_app", "_interface", "_node"))}
 LABELS.add("facility")
 EDITABLE = LABELS | {"source", "wan_addresses", "exclusions", "decoy_ports", "scan_ports", "daily_limit",
-                     "dynamic", "zeek", "cowrie", "sensor_ports", "auth_ports"}
+                     "dynamic", "zeek", "cowrie", "sensor_ports", "auth_ports", "folder_packets", "folder_alerts"}
 
 
 class Problem(Exception):
@@ -58,14 +58,21 @@ def initial(ticket, old):
     defaults = asdict(old) if old else {f.name: f.default for f in fields(Settings)}
     if not old:
         defaults["sensor_ports"] = {}
-    if not ticket["loki"]:
+    discovery = None
+    if not ticket["loki"] and (not old or old.source == "folder"):
+        discovery = folder.inspect(time.time_ns())
+        if not old and not discovery.get("error"):
+            defaults["source"] = "folder"
+    if not ticket["loki"] and defaults["source"] != "folder":
         defaults["source"] = "files"
-    elif not old or old.loki != ticket["loki"]:
+    elif ticket["loki"] and (not old or old.loki != ticket["loki"]):
         defaults["source"] = "loki"
     values = {k: list(v) if isinstance(v, tuple) else v for k, v in defaults.items() if k in EDITABLE}
     values.update(dynamic=not defaults["wan_addresses"], zeek=bool(defaults["zeek_host"]),
                   cowrie=bool(defaults["auth_host"]))
-    return dict(values=values, loki=ticket["loki"], profile=Perimeter.current().name,
+    profile = Perimeter.current()
+    return dict(values=values, loki=ticket["loki"], profile=profile.name, fresh_setup=old is None,
+                folder=discovery, folder_command=profile.command + " --profile sources up -d --build",
                 locked=locked(old), remaining=ticket["expires"] - int(time.time()),
                 off=[p for p in PROVIDERS if defaults[p] == "off"])
 
@@ -74,11 +81,11 @@ def validate_input(data, ticket):
     if not isinstance(data, dict) or set(data) - EDITABLE:
         raise Problem("Unexpected fields. Reload the wizard.")
     source = data.get("source")
-    if source not in ("loki", "files") or (source == "loki" and not ticket["loki"]):
-        raise Problem("Choose the local file or authorize Loki in the terminal.", field="source")
+    if source not in ("loki", "files", "folder") or (source == "loki" and not ticket["loki"]):
+        raise Problem("Choose a local source or authorize Loki in the terminal.", field="source")
     apps = {}
     for key in APPLICATIONS:
-        value = data.get(key)
+        value = getattr(Settings, key) if source == "folder" else data.get(key)
         if not isinstance(value, str) or not LABEL.fullmatch(value):
             raise Problem("Enter a valid application label.", field=key)
         if value in apps.values():
@@ -88,13 +95,18 @@ def validate_input(data, ticket):
 
 
 def draft(data, ticket, old):
-    source, _ = validate_input(data, ticket)
-    if set(data) != EDITABLE or not all(type(data[k]) is bool for k in ("dynamic", "zeek", "cowrie")):
+    source, apps = validate_input(data, ticket)
+    if set(data) != EDITABLE or not all(type(data[k]) is bool for k in
+                                        ("dynamic", "zeek", "cowrie", "folder_packets", "folder_alerts")):
         raise Problem("Incomplete setup. Reload the page and check all steps.")
     values = dict(data)
     if old:
         values["packet_format"] = old.packet_format
     zeek, cowrie = values.pop("zeek"), values.pop("cowrie")
+    if source == "folder":
+        values.update(apps, firewall_host="local-edge", zeek_host="local-zeek", auth_host="local-auth",
+                      firewall_job=Settings.firewall_job, zeek_job=Settings.zeek_job, auth_job=Settings.auth_job,
+                      facility=Settings.facility)
     if not zeek:
         values.update(zeek_host="", zeek_node="", zeek_interface="", sensor_ports={}, decoy_ports=[])
     if not cowrie:
@@ -155,7 +167,10 @@ def draft(data, ticket, old):
     for provider in PROVIDERS:
         values[provider] = "off" if old and getattr(old, provider) == "off" else "preview"
     values["loki"] = ticket["loki"] if source == "loki" else ""
-    return Settings(**values)
+    cfg = Settings(**values)
+    if source == "folder" and not (set(cfg.streams()) & {"packet", "flow"}):
+        raise Problem("Select firewall blocks or enable a Zeek WAN capture on Evidence.", field="folder_packets")
+    return cfg
 
 
 class Wizard:
@@ -188,6 +203,10 @@ class Wizard:
                 return dict(closed=True)
         if action == "inspect":
             source, apps = validate_input(data, ticket)
+            if source == "folder":
+                result = folder.inspect(time.time_ns())
+                authorize(code)
+                return result
             try:
                 result = inventory(source, ticket["loki"], apps, time.time_ns())
             except Exception as exc:

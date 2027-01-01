@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.12 — 2027-01-01
+
+- Add an optional network-isolated log reader for each WAN. Read filterlog, Zeek JSON, Suricata EVE and supported decoy logs from a private folder.
+- Discover files, record counts, interfaces and capture labels in setup. Apply suggestions to a preview draft and verify WAN ownership separately.
+- Explain missing files, duplicate names, stale snapshots and invalid timestamps. Include a tailored file list and optional helpers in the setup kit.
+- Add terminal folder setup and exercise the complete preview path in the browser and in a disposable Docker project.
+
 ## 0.11 — 2027-01-01
 
 - Replace file-age-only Cowrie readiness with explicit v1 health records. Empty markers now hold weak findings.

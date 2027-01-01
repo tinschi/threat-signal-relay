@@ -87,11 +87,14 @@ class Settings:
     wan_app: str = "wan-addresses"
     auth_app: str = "auth"
     packet_format: str = "filterlog"
+    folder_packets: bool = True
+    folder_alerts: bool = True
 
     def __post_init__(self):
         from .firewalls import DECODERS
         require(isinstance(self.packet_format, str) and self.packet_format in DECODERS)
-        require(self.source in ("files", "loki") and isinstance(self.loki, str))
+        require(self.source in ("files", "folder", "loki") and isinstance(self.loki, str))
+        require(type(self.folder_packets) is bool and type(self.folder_alerts) is bool)
         if self.source == "loki":
             loki_url(self.loki)
         for f in fields(self):
@@ -139,6 +142,9 @@ class Settings:
             require(type(n) is int and port(n) not in claimed)
             claimed.add(n)
         require(len(self.dedicated) <= 256 and (self.zeek_host or not self.dedicated))
+        if self.source == "folder":
+            require(self.dshield != "report" or self.folder_packets)
+            require(self.abuseipdb != "report" or self.folder_alerts or self.dedicated)
         require(all(not (set(ports) & set(self.auth_ports)) or name in ("cowrie", "tpot")
                     for name, ports in grouped.items()))
 
@@ -152,10 +158,11 @@ class Settings:
         result = {}
         if not self.wan_addresses:
             result["wan"] = firewall(self.wan_app) | {"facility": self.facility}
-        if self.dshield != "off":
+        if self.dshield != "off" and (self.source != "folder" or self.folder_packets):
             result["packet"] = firewall(self.filter_app)
         if self.abuseipdb != "off" and self.zeek_host:
-            result["alert"] = firewall(self.alert_app) | {"facility": self.facility}
+            if self.source != "folder" or self.folder_alerts:
+                result["alert"] = firewall(self.alert_app) | {"facility": self.facility}
             result["flow"] = dict(job=self.zeek_job, application=self.zeek_app, hostname=self.zeek_host)
             if self.auth_host:
                 result["auth"] = dict(job=self.auth_job, application=self.auth_app, hostname=self.auth_host)

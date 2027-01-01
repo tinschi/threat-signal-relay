@@ -14,7 +14,7 @@
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.11</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.12</small></a>
       <nav aria-label="Workspace">
         <a href="/" aria-current="page">Reporter</a><a href="/tools/#overview">Tactical overview</a>
         <a href="/tools/#reports">Grafana exports</a><a href="/setup/" id="guide">Setup</a>
@@ -85,7 +85,9 @@
     <details id="setup">
       <summary>Setup and delivery commands</summary>
       <ol>
-        <li><b>Check your sources</b><p>Run this command in the project directory and open the temporary link. Choose a trusted feed, verify the labels and review evidence before saving. For terminal-only setup omit the last word.</p>
+        <li><b>Use original log files</b><p>Optional. Put trusted WAN logs in local/sources/ and start the isolated reader. Skip this step if you have Loki or events.jsonl.</p>
+          <code>docker compose --profile sources up -d --build</code></li>
+        <li><b>Check your sources</b><p>Run this command in the project directory and open the temporary link. Choose a trusted feed, verify the labels and review evidence before saving. For terminal-only setup use setup folder for native logs or setup for other inputs.</p>
           <code>docker compose run --rm setup web</code></li>
         <li><b>Review the preview</b><p>Verify WAN ownership, interfaces, timestamps, authorized scanners and your other addresses. AbuseIPDB needs Zeek. The sanitized Cowrie feed is optional. Demo events and browser imports never enter the reporter.</p></li>
         <li><b>Enable one destination at a time</b><p>Run only the command you intend to use. Entering credentials enables real submissions on the next poll without another prompt. To stop one destination, replace <em>enable</em> with <em>preview</em>.</p>

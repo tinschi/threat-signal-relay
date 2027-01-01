@@ -53,6 +53,14 @@ The setup command prints a private link on the selected WAN port. For the
 docker compose --env-file local/uplink-a/profile.env -f compose.yaml -f compose.collector.yaml up -d --build
 ```
 
+For the [log folder reader](sources.md), use `local/uplink-a/sources/` for
+this WAN's files. Start it with the WAN reporter using the same profile.
+
+```sh
+docker compose --env-file local/uplink-a/profile.env --profile sources up -d --build
+docker compose --env-file local/uplink-a/profile.env run --rm setup web
+```
+
 - Always use the matching `--env-file` for status, updates, setup, collector,
   context commands and shutdown. Remove conflicting shell overrides for
   `COMPOSE_PROJECT_NAME` and `TSR_*`. The worker checks its [Compose project name](https://docs.docker.com/compose/how-tos/project-name/)

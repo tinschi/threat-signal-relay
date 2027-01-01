@@ -104,7 +104,7 @@ function draw(s) {
   state('status', s.state, { setup: 'Setup required', running: 'Worker running' }[s.state]);
   state('abuseipdb', s.abuseipdb || fallback);
   state('dshield', s.dshield || fallback);
-  put('stamp', profile + (running ? (s.source === 'loki' ? 'Loki' : 'Local feed') : 'Local worker') +
+  put('stamp', profile + (running ? ({loki: 'Loki', folder: 'Log folder'}[s.source] || 'Local feed') : 'Local worker') +
     (s.time ? ' · Last poll ' + new Date(s.time).toISOString().slice(11, 19) + ' UTC' : ''));
   el('intro').hidden = running && ((s.abuseipdb === 'off' && s.dshield === 'off') ||
     (s.wan_ready && (s.zeek || s.abuseipdb === 'off')));

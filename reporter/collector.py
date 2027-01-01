@@ -137,7 +137,11 @@ def build(root, now):
 def combined_health(root, now, native, pulses):
     """Do not let one healthy feed override a second feed reporting an outage."""
     marker = health_marker(root, now)
-    if marker is None and (native or (root / "auth.ready").exists()):
+    return merge_pulses(marker, now, native or (root / "auth.ready").exists(), pulses)
+
+
+def merge_pulses(marker, now, require_marker, pulses):
+    if marker is None and require_marker:
         return None
     if pulses:
         latest = max(pulses)

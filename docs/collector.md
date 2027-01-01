@@ -4,6 +4,11 @@ These adapters read logs from existing, isolated sensors. All are optional.
 Keep normal services and authorized probes out of the decoy list. Never open
 ports on a production firewall for this project.
 
+For a single trusted WAN, the [log folder reader](sources.md) can read
+supported sensor logs directly alongside `filter.log`, `conn.log` and
+`eve.json`. It assigns labels locally. The port policy and service health
+requirements below apply to both collection methods.
+
 ## Choose a port policy
 
 On **Evidence**, enable the trusted Zeek WAN capture. A port in **Zeek only**

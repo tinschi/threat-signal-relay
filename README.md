@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.11** is a self-hosted reporter for **AbuseIPDB** and
+**ThreatSignalRelay (TSR) 0.12** is a self-hosted reporter for **AbuseIPDB** and
 **SANS DShield**. Review evidence, see why a submission is held and enable
 each destination separately. Both start in **preview**. No API keys are needed
 to get started. Grafana and GeoLite2 are optional.
@@ -11,7 +11,25 @@ to get started. Grafana and GeoLite2 are optional.
 
 ## Start the reporter
 
-Extract the project on a host with Docker Compose v2. From the project directory run
+Extract the project on a host with Docker Compose v2.
+
+**Already have firewall or sensor logs?** Put logs from one trusted WAN in
+`local/sources/`. Use `filter.log` for DShield or Zeek `conn.log` and Suricata
+`eve.json` for AbuseIPDB. See the [log folder guide](docs/sources.md) for
+supported formats, dynamic addresses and optional honeypots. Start the
+isolated reader and reporter together.
+
+```sh
+docker compose --profile sources up -d --build
+docker compose run --rm setup web
+```
+
+Press Enter for local files. Open the private link and select **Log folder**.
+Choose **Inspect source** and review **Use suggestions** before confirming
+the WAN and capture settings.
+
+**For the demo, Loki or an existing `events.jsonl` feed**, start the reporter
+from the project directory with
 
 ```sh
 docker compose up -d --build
@@ -29,7 +47,7 @@ file. Open the **private link** printed in your terminal. It expires in 20 minut
 You can also open `http://127.0.0.1:8787/setup/` and paste the setup code.
 Use a protected loopback tunnel for a remote Docker host.
 
-Choose **Inspect source** to find collector labels. Verify your WAN boundary,
+Choose **Inspect source** to discover files or collector labels. Verify your WAN boundary,
 select optional evidence and choose **Run checks**. The [setup wizard](docs/reporter.md#source-checks)
 explains missing feeds, timing problems, mismatched labels and incomplete
 handshakes. **Save preview** never enables a submission. The reporter console

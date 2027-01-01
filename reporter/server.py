@@ -229,8 +229,10 @@ class Handler(BaseHTTPRequestHandler):
             asset = ROOT / ASSETS[path]
             response = asset.read_bytes()
             if perimeter.name and path in ("/", "/setup/"):
-                response = response.replace(b"docker compose run", (perimeter.command + " run").encode("ascii"))
-                response = response.replace(b"local/input/", ("local/" + perimeter.name + "/input/").encode("ascii"))
+                for folder in ("input", "sources"):
+                    response = response.replace(("local/" + folder + "/").encode("ascii"),
+                                                f"local/{perimeter.name}/{folder}/".encode("ascii"))
+                response = response.replace(b"docker compose ", (perimeter.command + " ").encode("ascii"))
             mime = MIME.get(asset.suffix, "text/plain")
         else:
             self.send_error(404)

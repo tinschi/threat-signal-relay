@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .collector import plan
+from .folder import FILENAMES, selected
 from .perimeters import Perimeter
 
 ALLOY = r'''// Use an append-only, normalized input. Never point this at raw honeypot logs.
@@ -82,6 +83,19 @@ def kit(cfg):
         "\nStart the isolated local collector and reporter from the project directory.\n\n"
         f"```sh\n{profile.command} -f compose.yaml -f compose.collector.yaml up -d --build\n```\n"
     )
+    if cfg.source == "folder":
+        files.pop("plan.json")
+        files.pop("tsr-evidence.alloy")
+        keys, login_ports = selected(cfg)
+        if "auth" in streams and login_ports:
+            keys.append("marker")
+        files["START.md"] = (
+            "# Private log folder\n\n"
+            f"Place these files from one trusted WAN in {root}/sources on the Docker host.\n\n" +
+            "".join("- " + " or ".join(FILENAMES[k]) + "\n" for k in keys) +
+            "\nUse one filename per feed. Keep this folder private. See docs/sources.md for supported formats.\n\n"
+            f"```sh\n{profile.command} --profile sources up -d --build\n```\n"
+            "Choose Log folder in setup and verify your WAN before saving a preview.\n")
     if "auth" in streams:
         files["START.md"] += (
             "\n## Cowrie health\n\n"

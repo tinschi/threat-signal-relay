@@ -164,19 +164,24 @@ def assignments(text, auth_ports):
     return groups.pop("zeek", ()), groups
 
 
-def wizard(old=None):
+def wizard(old=None, *, folder=False):
     original = asdict(old) if old else {}
     get = lambda key, fallback="": original.get(key, fallback)
     print("\nThreatSignalRelay · Guided setup\nDisabled destinations stay off. Others start in preview. No keys required.")
     print("\n1 / 4   Trusted input")
-    loki = yes("Read an existing Loki instance", get("source") == "loki")
+    folder = folder or get("source") == "folder"
+    loki = not folder and yes("Read an existing Loki instance", get("source") == "loki")
     url = checked("Loki base URL reachable from Docker", get("loki"), loki_url, LOKI_HINT) if loki else ""
-    if not loki:
+    if folder:
+        print("Use the profile's sources directory. Review file status and verify the WAN capture in setup web.")
+        print(Perimeter.current().command + " --profile sources up -d --build")
+    elif not loki:
         print("Place a rolling, trusted events.jsonl in local/input. See docs/reporter.md for the format.")
-    job = label_value("Firewall job label", get("firewall_job", "firewall"))
-    host = label_value("Firewall hostname label", get("firewall_host"))
+    packets = not folder or yes("Use firewall blocks from filter.log", get("folder_packets", True))
+    job = "firewall" if folder else label_value("Firewall job label", get("firewall_job", "firewall"))
+    host = "local-edge" if folder else label_value("Firewall hostname label", get("firewall_host"))
     iface = label_value("WAN interface in filterlog", get("wan_interface"))
-    facility = label_value("WAN and Suricata facility label", get("facility", "local0"))
+    facility = "local0" if folder else label_value("WAN and Suricata facility label", get("facility", "local0"))
     print("\n2 / 4   Owned addresses and exclusions")
     print("Use dynamic only if you collect WAN_TARGETS_V1 snapshots.")
     fixed = checked("Own public WAN addresses, comma-separated", ", ".join(get("wan_addresses", ())) or "dynamic",
@@ -187,12 +192,15 @@ def wizard(old=None):
     print("\n3 / 4   AbuseIPDB evidence")
     print("A blocked SYN alone cannot qualify. Use a trusted Zeek WAN capture for complete TCP handshakes.")
     use_zeek = yes("Connect Zeek now", bool(get("zeek_host")))
-    zeek_host = label_value("Zeek hostname label", get("zeek_host")) if use_zeek else ""
-    zeek_node = label_value("Zeek capture_node", get("zeek_node")) if use_zeek else ""
+    if folder and not packets and not use_zeek:
+        raise SetupError("Select firewall blocks or a Zeek WAN capture. No settings have been saved.")
+    alerts = not folder or not use_zeek or yes("Use Suricata eve.json", get("folder_alerts", True))
+    zeek_host = ("local-zeek" if folder else label_value("Zeek hostname label", get("zeek_host"))) if use_zeek else ""
+    zeek_node = label_value("Zeek capture_node", get("zeek_node") or ("wan" if folder else "")) if use_zeek else ""
     zeek_interface = label_value("Zeek capture_interface", get("zeek_interface") or iface) if use_zeek else ""
     auth_host, ports = "", ()
     if use_zeek and yes("Use an existing sanitized Cowrie feed on dedicated decoy ports", bool(get("auth_host"))):
-        auth_host = label_value("Sanitized feed hostname label", get("auth_host"))
+        auth_host = "local-auth" if folder else label_value("Sanitized feed hostname label", get("auth_host"))
         ports = checked("Dedicated authentication ports", ",".join(map(str, get("auth_ports", ()))), decoys,
                         "Enter 22, 23 or 22,23. Only select dedicated decoys.")
     scan_ports = get("scan_ports", Settings.scan_ports)
@@ -211,7 +219,8 @@ def wizard(old=None):
             print("A single verified scan alert or decoy connection can qualify after the five-minute wait.")
     print("\n4 / 4   Review")
     modes = {p: "off" if get(p) == "off" else "preview" for p in PROVIDERS}
-    cfg = Settings(**(original | dict(source="loki" if loki else "files", loki=url, firewall_job=job,
+    cfg = Settings(**(original | dict(source="folder" if folder else "loki" if loki else "files", loki=url, firewall_job=job,
+                                     folder_packets=packets, folder_alerts=alerts,
                                      firewall_host=host, wan_interface=iface, facility=facility,
                                      wan_addresses=fixed, exclusions=exclusions, zeek_host=zeek_host,
                                      zeek_node=zeek_node, zeek_interface=zeek_interface,
@@ -248,6 +257,11 @@ def change(name, mode):
             raise SetupError(f"{name} is off. Run setup preview {name} and check the preview first.")
         if name == "abuseipdb" and not cfg.zeek_host:
             raise SetupError("Zeek is not configured. Set up a trusted Zeek WAN capture before enabling AbuseIPDB.")
+        if cfg.source == "folder":
+            if name == "dshield" and not cfg.folder_packets:
+                raise SetupError("Select firewall blocks in the log folder before enabling DShield.")
+            if name == "abuseipdb" and not cfg.folder_alerts and not cfg.dedicated:
+                raise SetupError("Select Suricata or dedicated decoy ports before enabling AbuseIPDB.")
     updated = replace(cfg, **{name: mode})
     if mode == "report":
         print("Entering credentials enables real submissions on the next poll. Press Ctrl+C to cancel.")
@@ -275,7 +289,7 @@ def main(args):
     os.umask(0o077)
     if Perimeter.current().monitor:
         raise SetupError("Monitoring only. Place local snapshots in the profile's monitor directory.")
-    if (args in ([], ["web"]) or args[:1] == ["enable"]) and not sys.stdin.isatty():
+    if (args in ([], ["web"], ["folder"]) or args[:1] == ["enable"]) and not sys.stdin.isatty():
         raise SetupError("Use an interactive terminal. Run docker compose run --rm setup without -T.")
     with settings_lock():
         if args == ["web"]:
@@ -285,14 +299,14 @@ def main(args):
             (STATE / ACCESS).unlink(missing_ok=True)
             print("Web setup access revoked.")
             return
-        if not args:
+        if not args or args == ["folder"]:
             (STATE / ACCESS).unlink(missing_ok=True)
-            wizard(load() if (STATE / "settings.json").exists() else None)
+            wizard(load() if (STATE / "settings.json").exists() else None, folder=bool(args))
         elif len(args) == 2 and args[0] in ("enable", "preview", "off"):
             (STATE / ACCESS).unlink(missing_ok=True)
             change(args[1], "report" if args[0] == "enable" else args[0])
         else:
-            sys.exit("Use setup, setup web, setup revoke or setup [enable|preview|off] [abuseipdb|dshield].")
+            sys.exit("Use setup, setup web, setup folder, setup revoke or setup [enable|preview|off] [abuseipdb|dshield].")
 
 
 if __name__ == "__main__":

@@ -100,6 +100,9 @@ def receive(cfg, now, directory=INPUT, get=request, observe=None, *, records=Non
             span = {"wan": WINDOW + WAN_GAP, "packet": 900 * SECOND}.get(kind, WINDOW)
             scan(kind, wanted, now - span, now)
     else:
+        if records is None and cfg.source == "folder":
+            from .folder import feed
+            records = feed(cfg, now)
         source = file_rows(directory) if records is None else records
         for labels, stamp, line in source:
             if observe:

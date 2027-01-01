@@ -52,6 +52,20 @@ aside{position:sticky;top:20px}
 h3{margin:24px 0 4px;font-size:15px}
 .fields,.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 18px;margin-top:15px}
 .choices{margin:22px 0 16px}
+#input-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#input-options label{padding:14px 12px;gap:8px}
+#folder-details{margin:12px 0}
+#folder-files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;margin-top:10px}
+#folder-details .tick small,#alert-source small{display:block;margin-top:3px}
+#folder-files article{background:var(--surface);padding:11px 13px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere;font-size:13px}
+#folder-files .issue,#folder-state.issue{color:var(--gold)}
+#folder-files .ok{color:var(--mint)}
+#folder-files p{margin:3px 0 0;font-size:12px}
+#folder-guide{margin-top:12px}
+#folder-suggestion{margin-top:12px;background:#102524;border-color:#254843}
+#interfaces{margin-top:10px}
+#interfaces button{margin:0 6px 6px 0;white-space:normal;overflow-wrap:anywhere}
+#zeek-fields #alert-source{display:flex}
 .choices label,.switch{display:flex;align-items:center;gap:13px;border:1px solid #2e3b4e;padding:15px 16px;background:#101721;border-radius:10px;cursor:pointer;font-size:14px}
 .choices label:has(:checked),.switch:has(:checked){border-color:#367970;background:#112926}
 .choices label:has(:disabled){opacity:.58;cursor:default}
@@ -115,6 +129,9 @@ aside{position:static}
 .steps small,.aside-note{display:none}
 }
 @media(max-width:640px){
+#input-options,#folder-files{grid-template-columns:1fr}
+#input-options label{padding:10px 12px}
+#input-options small{display:inline;margin-left:7px}
 #inspector summary span{display:block;float:none;padding:2px 0 0 14px}
 .unlock,.sheet{padding:20px 16px}
 .unlock{margin-top:24px}

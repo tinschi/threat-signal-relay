@@ -7,10 +7,12 @@ import subprocess
 import sys
 import time
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from reporter.perimeters import Perimeter
+from test_folder import native_files
+from test_reporter import DST, SRC, SECOND
 
 run = os.environ.get("GITHUB_RUN_ID", "")
 if (os.environ.get("GITHUB_ACTIONS") != "true" or not run.isdecimal()
@@ -19,6 +21,55 @@ if (os.environ.get("GITHUB_ACTIONS") != "true" or not run.isdecimal()
 env = {k: v for k, v in os.environ.items() if not k.startswith(("COMPOSE_", "TSR_"))}
 root = Path("local")
 projects = set()
+
+
+def check_folder(profile, command):
+    base = f"http://127.0.0.1:{profile.port}"
+    command = command + ["--profile", "sources"]
+    spec = json.loads(subprocess.check_output(command + ["config", "--format", "json"], env=env))
+    sources = spec["services"]["sources"]
+    assert sources["network_mode"] == "none" and sources["read_only"]
+    assert {v["target"] for v in sources["volumes"]} == {"/sources", "/prepared"}
+    assert next(v["read_only"] for v in sources["volumes"] if v["target"] == "/sources")
+    assert next(v["read_only"] for v in spec["services"]["reporter"]["volumes"] if v["target"] == "/prepared")
+    native_files(root / profile.name / "sources", (int(time.time()) - 400) * SECOND)
+    try:
+        subprocess.run(command + ["up", "-d", "--wait", "--wait-timeout", "65", "--no-build"], env=env, check=True)
+        code = subprocess.check_output(command + ["run", "--rm", "-T", "--entrypoint", "python", "setup",
+                                       "-c", "from reporter.setup import issue; print(issue(''))"], env=env, text=True).strip()
+
+        def wizard(action, **params):
+            req = Request(base + "/setup/api", data=json.dumps(dict(action=action, **params)).encode(),
+                          headers={"Authorization": "Bearer " + code, "Content-Type": "application/json", "Origin": base})
+            with urlopen(req, timeout=5) as response:
+                return json.load(response)
+
+        state = wizard("open")
+        assert state["values"]["source"] == "folder" and profile.command in state["folder_command"]
+        draft = state["values"]
+        detected = wizard("inspect", values=draft)
+        assert detected["interfaces"] == ["outside"] and detected["captures"] == [["capture", "external"]]
+        draft.update(zeek=True, wan_interface="outside", zeek_node="capture", zeek_interface="external",
+                     dynamic=False, wan_addresses=[DST])
+        check = wizard("check", values=draft)
+        assert check["counts"]["abuse"] == check["counts"]["packets"] == 1
+        assert not any(word in json.dumps([detected, check]) for word in (SRC, DST, "private", "50001"))
+        assert wizard("save", values=draft, receipt=check["receipt"])["saved"]
+        for _ in range(45):
+            with urlopen(base + "/status.json", timeout=5) as response:
+                current = json.load(response)
+            if current["state"] == "running":
+                break
+            time.sleep(1)
+        assert current["state"] == "running" and current["source"] == "folder"
+        assert current["abuseipdb"] == current["dshield"] == "preview"
+        assert current["abuse_ready"] == current["dshield_ready"] == 1
+        assert current["confirmed"] == current["transported"] == current["queued"] == 0
+        print("Named WAN folder auto-detection and isolated native log previews passed.")
+    finally:
+        subprocess.run(command + ["down", "-v"], env=env, check=True)
+
+
 for i, zone in enumerate(("wan", "wan", "dmz")):
     p = Perimeter(f"ci-{run}-{i}", zone, 18878 + i)
     p.create(root)
@@ -33,6 +84,8 @@ for i, zone in enumerate(("wan", "wan", "dmz")):
     assert spec["volumes"]["state"]["name"] == p.project + "_state"
     monitor = next(v for v in service["volumes"] if v["target"] == "/monitor")
     assert monitor["read_only"] and Path(monitor["source"]) == (root / p.name / "monitor").resolve()
+    if i == 1:
+        check_folder(p, compose)
     if not p.monitor:
         continue
     (root / p.name / "monitor" / "dns.log").write_text(json.dumps(dict(ts=int(time.time()), query="private.invalid",

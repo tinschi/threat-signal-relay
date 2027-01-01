@@ -15,7 +15,7 @@
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.11</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.12</small></a>
       <nav aria-label="Workspace"><a href="/">Reporter</a><a href="/tools/#overview">Tactical overview</a>
         <a href="/tools/#reports">Grafana exports</a><a href="/setup/" aria-current="page">Setup</a></nav>
     </div>
@@ -67,25 +67,43 @@
             <div class="step" id="page1">
               <h2>Where do your logs come from?</h2>
               <p>Use a trusted collector. The reporter reads its own feed, separate from browser imports.</p>
-              <div class="choices">
+              <div class="choices" id="input-options">
+                <label><input id="folder" type="radio" name="source" value="folder"><span>Log folder<small>Read original log files</small></span></label>
                 <label><input id="files" type="radio" name="source" value="files"><span>Local file<small>Rolling events.jsonl snapshot</small></span></label>
                 <label><input id="loki" type="radio" name="source" value="loki"><span>Grafana Loki<small>Read from an existing instance</small></span></label>
               </div>
               <div class="source-row"><div><b id="source-name"></b><p id="source-hint"></p></div>
                 <button class="quiet" id="inspect" type="button">Inspect source</button>
               </div>
+              <div id="folder-details" hidden>
+                <p id="folder-state" role="status"></p>
+                <div id="folder-files"></div>
+                <div id="folder-suggestion" class="source-row" hidden>
+                  <div><b>Suggested inputs</b><p id="folder-plan"></p></div>
+                  <button type="button" class="quiet" id="folder-apply">Use suggestions</button>
+                </div>
+                <details id="folder-guide">
+                  <summary>Connect a private log folder</summary>
+                  <p>Place logs from one trusted WAN in the folder above. Keep the original timestamps. The isolated reader runs without network access and refreshes every 30 seconds.</p>
+                  <div class="command"><code id="folder-command"></code><button type="button" class="quiet" id="folder-copy">Copy</button></div>
+                  <p>Use filter.log for pfSense-compatible RFC 5424 syslog, conn.log for Zeek JSON, eve.json for Suricata and wan.jsonl for dynamic addresses. Use one JSON file per honeypot, such as cowrie.json. Only include feeds you intend to use.</p>
+                  <p>Run the command from the project directory, then choose Inspect source. Local logs and keys stay out of the browser.</p>
+                </details>
+                <label class="tick"><input id="folder_packets" type="checkbox"><span>Use firewall blocks for SANS DShield<small>Requires filter.log or filterlog.jsonl</small></span></label>
+              </div>
               <div id="findings" hidden>
                 <p id="found" role="status"></p><div id="suggestions"></div>
               </div>
-              <h3>Firewall labels</h3>
-              <p>Match the collector labels exactly. Only select a WAN interface you have verified.</p>
+              <h3 id="firewall-heading">Firewall labels</h3>
+              <p id="firewall-help">Match the collector labels exactly. Only select a WAN interface you have verified.</p>
               <div class="fields">
-                <label>Firewall job<input id="firewall_job" required></label>
-                <label>Firewall hostname<input id="firewall_host" placeholder="Collector hostname label" required></label>
+                <label class="external-label">Firewall job<input id="firewall_job" required></label>
+                <label class="external-label">Firewall hostname<input id="firewall_host" placeholder="Collector hostname label" required></label>
                 <label>WAN interface<input id="wan_interface" placeholder="Interface from filterlog" required></label>
-                <label>Facility<input id="facility" required></label>
+                <label class="external-label">Facility<input id="facility" required></label>
               </div>
-              <details id="advanced">
+              <div id="interfaces" hidden></div>
+              <details id="advanced" class="external-label">
                 <summary>Application and sensor labels</summary>
                 <div class="fields">
                   <label>Firewall application<input id="filter_app" required></label>
@@ -124,12 +142,14 @@
               <p>Inbound WAN blocks can qualify for SANS DShield. A blocked SYN alone cannot provide a completed handshake for AbuseIPDB.</p>
               <label class="switch"><input id="zeek" type="checkbox"><span>Check Zeek WAN sessions<small>Required for AbuseIPDB. Optional for DShield.</small></span></label>
               <div id="zeek-fields">
+                <label class="tick" id="alert-source" hidden><input id="folder_alerts" type="checkbox"><span>Use Suricata alerts<small>Requires eve.json or suricata.jsonl. Turn off for decoy-only correlation.</small></span></label>
                 <div class="fields">
-                  <label>Zeek hostname<input id="zeek_host" placeholder="Hostname label" required></label>
+                  <label class="external-label">Zeek hostname<input id="zeek_host" placeholder="Hostname label" required></label>
                   <label>Capture node<input id="zeek_node" placeholder="capture_node" required></label>
                   <label>Capture interface<input id="zeek_interface" placeholder="capture_interface" required></label>
                 </div>
                 <p>Use the WAN capture point before address translation. Each alert must match one complete TCP handshake.</p>
+                <p id="folder-zeek" hidden>Confirm the capture node and interface for this dedicated conn.log. The reader fills missing capture fields from your selection. Existing metadata must match.</p>
                 <h3>Dedicated honeypot ports</h3>
                 <p>Optional. List public TCP ports assigned exclusively to decoys. Leave ordinary services out. Separate ports with commas.</p>
                 <label>Zeek only · any TCP honeypot<input id="decoy_ports" placeholder="For example 22, 23, 8080"></label>
@@ -147,7 +167,8 @@
                 </details>
                 <label class="switch"><input id="cowrie" type="checkbox"><span>Correlate failed logins<small>Sanitized Cowrie or T-Pot Cowrie events. Check service health and allow five minutes after a restart.</small></span></label>
                 <div id="auth-fields">
-                  <label>Cowrie hostname<input id="auth_host" required></label>
+                  <label class="external-label">Cowrie hostname<input id="auth_host" required></label>
+                  <p id="folder-login" hidden>Assign native login ports under Cowrie or T-Pot above and provide auth.ready. Other selected login ports use the sanitized auth.jsonl feed. See the private kit for service health.</p>
                   <fieldset id="auth_ports"><legend>Dedicated authentication ports</legend>
                     <label class="tick"><input type="checkbox" id="ssh">SSH · 22</label>
                     <label class="tick"><input type="checkbox" id="telnet">Telnet · 23</label>
@@ -167,7 +188,7 @@
               <button type="button" class="test-button" id="test-draft">▷ &nbsp; Test these settings</button>
               <button type="button" class="quiet" id="kit">Download collector kit ↓</button>
               <p>Try synthetic events before connecting a feed. Run checks separately to verify your real sources.</p>
-              <p>The private kit includes your labels, required files, an Alloy example and a WAN snapshot script for dynamic BSD firewalls.</p>
+              <p id="kit-help">The private kit includes your labels, required files, an Alloy example and a WAN snapshot script for dynamic BSD firewalls.</p>
             </div>
 
             <div class="step" id="page4" hidden>

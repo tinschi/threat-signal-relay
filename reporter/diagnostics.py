@@ -36,6 +36,8 @@ def bounded_reader():
 def failure(error, source):
     if isinstance(error, FeedError):
         return str(error)
+    if source == "folder":
+        return "Cannot read the complete snapshot. Check the sources service and run Inspect source again."
     if source == "files":
         if isinstance(error, FileNotFoundError):
             return "Missing events.jsonl. Place the labelled feed in local/input on the Docker host. Check the read-only mount."
@@ -193,7 +195,12 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
         add("error", "Input unavailable", failure(exc, cfg.source))
         return dict(rows=rows)
     matched = sum(map(len, streams.values()))
-    if cfg.source == "files":
+    if cfg.source == "folder":
+        add("pass", "Log folder connected", quantity(summary["read"], "selected record") +
+            " read from a fresh snapshot. Only the selected feeds are used.")
+        if summary["future"]:
+            add("warn", "Clock skew", "Check time synchronization between the source and Docker host.")
+    elif cfg.source == "files":
         add("pass", "Local input readable", quantity(summary["read"], "complete line") + " read from events.jsonl.")
         if summary["unit"]:
             add("error", "Timestamp units", "time_ns looks too small. Convert the source timestamp to integer UTC nanoseconds.")
@@ -210,7 +217,9 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
         add("pass", "Loki queries complete", quantity(len(streams), "configured stream") + " checked through the reporter network.")
     if not matched:
         if not any(row["level"] in ("error", "warn") for row in rows):
-            add("warn", "No current matches", "Check job, application, hostname and facility. A quiet source can also be empty.")
+            hint = ("Check file updates and event times in the WAN log folder." if cfg.source == "folder"
+                    else "Check job, application, hostname and facility.")
+            add("warn", "No current matches", hint + " A quiet source can also be empty.")
         return dict(rows=rows, counts=dict(records=0, packets=0, abuse=0, waiting=0))
     try:
         trace = [] if explain else None
@@ -224,7 +233,9 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     if cfg.wan_addresses:
         add("pass", "Static WAN targets", quantity(len(wan.fixed), "public address", "public addresses") + " accepted. Confirm ownership independently.", 2)
     elif not wan.times:
-        add("warn", "No WAN snapshots", "Check the WAN application, hostname and facility. Send WAN_TARGETS_V1 before and after each event.", 2)
+        hint = ("Check wan.jsonl and the firewall snapshot job." if cfg.source == "folder"
+                else "Check the WAN application, hostname and facility.")
+        add("warn", "No WAN snapshots", hint + " Send WAN_TARGETS_V1 before and after each event.", 2)
     elif not wan.points[wan.times[-1]]:
         add("warn", "Unusable WAN snapshot", "The latest snapshot is empty, invalid or conflicting. Check the publisher and public address format.", 2)
     elif not wan.fresh:
@@ -243,8 +254,12 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     packets = [line for stamp, line in streams.get("packet", []) if stamp >= now - 900 * SECOND]
     if cfg.dshield == "off":
         add("info", "SANS DShield disabled", "The existing off setting will be preserved.")
+    elif cfg.source == "folder" and not cfg.folder_packets:
+        add("info", "Firewall input excluded", "DShield requires firewall blocks. Select filter.log to include them.")
     elif not packets:
-        add("warn", "No recent firewall packets", "No filterlog rows in the last 15 minutes. Check the packet application, job and hostname or wait for traffic.")
+        hint = ("Check filter.log or filterlog.jsonl for inbound blocks" if cfg.source == "folder"
+                else "Check the packet application, job and hostname")
+        add("warn", "No recent firewall packets", "No filterlog rows in the last 15 minutes. " + hint + " or wait for traffic.")
     else:
         header = DECODERS[cfg.packet_format][0]
         valid = [fields for line in packets if (fields := header(line))]
@@ -275,7 +290,9 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
             except BAD_ROW:
                 continue
         if not flows:
-            add("warn", "No Zeek records", "Check the Zeek job, application and hostname. The reporter looks back 30 minutes.", 3)
+            hint = ("Check conn.log or zeek.jsonl for TCP connections." if cfg.source == "folder"
+                    else "Check the Zeek job, application and hostname.")
+            add("warn", "No Zeek records", hint + " The reporter looks back 30 minutes.", 3)
         elif not selected:
             add("warn", "Zeek capture mismatch", "No conn JSON matches capture_node and capture_interface. Check the trusted WAN sensor and field names.", 3)
         elif not checks["handshakes"]:
@@ -293,8 +310,14 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
         if checks["handshakes"]:
             add("info", "Zeek timestamps", f'{checks["start_stamped"]} start-stamped and {checks["end_stamped"]} '
                 "completion-stamped records passed the time check.", 3)
-        if not alerts:
-            add("info" if cfg.auth_host else "warn", "No Suricata alerts", "Check alert application and facility or wait for an alert. Dedicated decoy evidence is independent.", 1)
+        if cfg.source == "folder" and not cfg.folder_alerts:
+            add("info" if cfg.dedicated else "warn", "Suricata input excluded",
+                "Only dedicated decoys can contribute AbuseIPDB evidence without IDS alerts.", 3)
+        elif not alerts:
+            hint = ("Check eve.json or suricata.jsonl for supported TCP alerts" if cfg.source == "folder"
+                    else "Check alert application and facility")
+            add("info" if cfg.auth_host else "warn", "No Suricata alerts",
+                hint + " or wait for an alert. Dedicated decoy evidence is independent.", 1)
         elif not checks["approved_alerts"]:
             add("warn", "No supported alerts", "Check Suricata fast format, signature and priority. Alerts less than ten seconds old wait for the next poll.", 3)
         else:
