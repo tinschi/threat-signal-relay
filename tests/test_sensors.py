@@ -65,7 +65,10 @@ class Sensors(unittest.TestCase):
         self.assertEqual(result.candidates[0].ports, (8080,))
         self.assertFalse(evidence(cfg, alert=[]).candidates)
         self.assertTrue(evidence(cfg, alert=[], auth=[pulse(NOW - SECOND)]).candidates)
-        self.assertEqual(replace(BASE, auth_host="old", decoy_ports=[22, 23]).auth_ports, (22, 23))
+        old = replace(BASE, auth_host="old", decoy_ports=[22, 23])
+        self.assertEqual(old.auth_ports, (22, 23))
+        self.assertEqual(old.dedicated, {22, 23})
+        self.assertFalse(replace(old, auth_host="", auth_ports=()).dedicated)
         pair = replace(BASE, decoy_ports=(22, 8080))
         self.assertTrue(evidence(pair, alert=[], flow=[flow(), flow(dport=8080, uid="web")]).candidates)
         for kwargs in [dict(sensor_ports={"bad": [8080]}), dict(decoy_ports=[0]), dict(auth_ports=[8080]),

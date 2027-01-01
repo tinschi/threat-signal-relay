@@ -17,7 +17,8 @@ async function run() {
     if (!process.argv.includes('--compose')) {
       directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tsr-sandbox-'));
       worker = spawn(process.env.TSR_PYTHON || 'python3', ['-m', 'reporter.server'], {
-        cwd: path.join(__dirname, '..'), env: { ...process.env, TSR_STATE: directory, TSR_INPUT: directory, TSR_BIND: 'loopback' },
+        cwd: path.join(__dirname, '..'), env: { ...process.env, TSR_STATE: directory, TSR_INPUT: directory,
+          TSR_INTEL: directory, TSR_CONTEXT: directory, TSR_BIND: 'loopback' },
         windowsHide: true, stdio: ['ignore', 'ignore', 'inherit']
       });
     }
@@ -119,7 +120,7 @@ async function exerciseExamples(page, host) {
   const status = await (await fetch(host + '/status.json')).json();
   assert.equal(status.state, 'setup');
   assert.equal(status.confirmed + status.transported + status.queued, 0);
-  console.log('Six synthetic cases, time controls, threshold comparison and isolated counters passed.');
+  console.log('Six synthetic cases, fixed timeline, threshold comparison and isolated counters passed.');
 }
 
 async function exerciseWizard(page, host, directory) {
@@ -127,7 +128,7 @@ async function exerciseWizard(page, host, directory) {
     if (process.env.TSR_CAPTURE) await page.screenshot({path: path.join(process.env.TSR_CAPTURE, name + '.png'), fullPage:true});
   };
   const python = source => execFileSync(process.env.TSR_PYTHON || 'python3', ['-c', source], {
-    cwd: path.join(__dirname, '..'), env: { ...process.env, TSR_STATE: directory, TSR_INPUT: directory },
+    cwd: path.join(__dirname, '..'), env: { ...process.env, TSR_STATE: directory, TSR_INPUT: directory, TSR_INTEL: directory },
     windowsHide: true, encoding: 'utf8'
   }).trim();
   const grant = () => python('from reporter.setup import issue; print(issue(""))');
@@ -149,6 +150,11 @@ async function exerciseWizard(page, host, directory) {
     'sys.path.insert(0,"tests")',
     'from test_reporter import BASE,SECOND,flow,packet,alert',
     'from reporter.config import INPUT',
+    'from reporter.intelligence import cache, ROOT, digest, ip',
+    'db=cache(ROOT)',
+    'db.execute("INSERT INTO reputation VALUES(?,?,?,?)",(digest(ip("3000::1")),int(time.time()),100,"DE"))',
+    'db.commit()',
+    'db.close()',
     'ts=(int(time.time())-400)*SECOND',
     'with (INPUT / "events.jsonl").open("x") as f:',
     ' for kind,(t,line) in {"flow":flow(ts),"packet":packet(ts),"alert":alert(ts)}.items():',
@@ -229,6 +235,8 @@ async function exerciseWizard(page, host, directory) {
   await page.getByText('Exact alert correlation', {exact:true}).waitFor();
   await page.getByText('Below scan threshold', {exact:true}).waitFor();
   assert.deepEqual(await page.locator('#counters b').allTextContents(), ['3','1','0','0']);
+  await page.locator('#inspector summary').first().click();
+  assert.match(await page.innerText('#inspector'), /Held[\s\S]*Context only[\s\S]*100\/100[\s\S]*Below distinct port threshold/);
   await screenshot('wizard-threshold');
   await page.click('#back');
   await page.fill('#scan_ports', '1');
@@ -240,12 +248,16 @@ async function exerciseWizard(page, host, directory) {
   assert.equal(await page.getByText('Below scan threshold', {exact:true}).count(), 0);
   assert.equal(await page.locator('.check.warn').count(), 0);
   assert.deepEqual(await page.locator('#counters b').allTextContents(), ['3','1','1','0']);
+  for (const row of await page.locator('#inspector summary').all()) await row.click();
+  assert.match(await page.innerText('#inspector'), /Category 14[\s\S]*Zeek TCP handshake[\s\S]*Suricata SID 100[\s\S]*IPv6 · TCP 443/);
+  assert.doesNotMatch(JSON.stringify(await (await fetch(host + '/status.json')).json()), /inspector|3000::|ASN|confidence/);
   assert.doesNotMatch(await page.innerText('#page4'), /3000::|Synthetic/);
   await widths();
   await screenshot('wizard-results');
   assert.ok(!fs.existsSync(path.join(directory, 'settings.json')));
   await page.click('#next');
   await page.waitForSelector('#done');
+  assert.equal(await page.locator('#inspector details').count(), 0);
   const saved = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8'));
   assert.equal(saved.abuseipdb, 'preview');
   assert.equal(saved.dshield, 'preview');

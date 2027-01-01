@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.09 — 2027-01-01
+
+- Inspect verified events, displaced scans, held decisions and eligible firewall packets during authorized setup checks.
+- Add optional, operator-initiated AbuseIPDB checks and ISC Global INFOCon with local caching.
+- Import GeoLite2 ASN CSV files locally and look up the most specific network for each inspected source.
+- Keep older Cowrie authentication ports out of the Zeek-only list when disabling the legacy feed.
+
 ## 0.08 — 2027-01-01
 
 - Separate dedicated TCP ports from SSH and Telnet authentication evidence.

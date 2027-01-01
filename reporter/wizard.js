@@ -42,7 +42,7 @@
     $('access-error').textContent = message;
     $('wizard').reset();
     $('code').value = '';
-    for (const id of ['source-name', 'suggestions', 'checks', 'counters', 'found']) $(id).replaceChildren();
+    for (const id of ['source-name', 'suggestions', 'checks', 'counters', 'found', 'inspector']) $(id).replaceChildren();
     $('findings').hidden = true;
     page = visited = 1;
   }
@@ -268,16 +268,68 @@
     return item;
   }
 
+  function inspectEvidence(data) {
+    const root = $('inspector');
+    root.replaceChildren();
+    root.hidden = !data || !(data.sources.length || data.packets.length || data.infocon || data.unavailable);
+    if (root.hidden) return;
+    root.append(el('h3', 'Evidence inspector'), el('p', 'Samples from this check · UTC · Before delivery limits'));
+    if (data.infocon) root.append(el('p', 'ISC Global INFOCon · ' + data.infocon.toUpperCase() + ' · Context only'));
+    if (data.unavailable) root.append(el('p', 'Local context unavailable. Evidence checks are independent.'));
+    function panel(title, state, held) {
+      const card = el('details');
+      const summary = el('summary', title);
+      summary.append(el('span', state, held ? 'held' : 'eligible'));
+      card.append(summary);
+      root.append(card);
+      return card;
+    }
+    data.sources.forEach(({ findings, context }, i) => {
+      const first = findings[0];
+      const card = panel('Source ' + (i + 1) + ' · ' + first.kind, first.reason ? 'Held' : 'Eligible', first.reason);
+      const notes = [];
+      if (context.asn) notes.push('AS' + context.asn + ' ' + context.organization);
+      if (context.score !== undefined) {
+        notes.push('AbuseIPDB confidence ' + context.score + '/100');
+        if (context.country) notes.push(context.country);
+        notes.push(Math.floor(context.age / 60) + ' min old');
+      }
+      if (notes.length) card.append(el('p', 'Context only · ' + notes.join(' · '), 'intel'));
+      for (const row of findings) {
+        const ports = row.ports + (row.ports === 1 ? ' port' : ' ports');
+        card.append(el('b', row.kind + ' · ' + ports + ' · ' + row.hits + (row.hits === 1 ? ' event' : ' events')));
+        card.append(el('p', row.reason || 'Evidence qualifies for AbuseIPDB · ' +
+          (row.categories.length > 1 ? 'Categories ' : 'Category ') + row.categories.join(', ')));
+        card.append(el('p', 'Verified WAN target and Zeek TCP handshake'));
+        const events = el('ul');
+        for (const e of row.events) events.append(el('li', e.time + ' · TCP ' + e.port + ' · ' + e.label));
+        if (row.events.length < row.hits) events.append(el('li', (row.hits - row.events.length) + ' additional events'));
+        card.append(events);
+      }
+    });
+    if (data.packets.length) {
+      const card = panel('DShield · WAN blocks', data.fresh ? 'Eligible' : 'Held', !data.fresh);
+      card.append(el('p', data.fresh ? 'Inbound blocks on the selected interface · Up to 10 latest packets' : 'Stale WAN snapshots'));
+      const events = el('ul');
+      for (const e of data.packets) events.append(el('li', e.time + ' · IPv' + e.version + ' · ' + e.protocol + ' ' + e.port));
+      card.append(events);
+    }
+    if (data.sources.length) root.append(el('small', 'Up to 20 sources. Numbers apply to this check only. Cached context cannot trigger a report.'));
+  }
+
   function runChecks() {
     for (const step of [1, 2, 3]) if (!validate(step)) return;
     show(4);
     task('Checking evidence…', async () => {
       receipt = null;
       $('checks').replaceChildren();
+      inspectEvidence();
       $('counters').hidden = $('save-note').hidden = true;
       $('ack').checked = false;
       $('check-summary').textContent = 'Reading recent records and checking the configured evidence. No submissions.';
       const data = await api('check', values());
+      if (!session) return;
+      inspectEvidence(data.inspector);
       receipt = data.receipt;
       const warnings = data.rows.filter(row => row.level === 'warn').length;
       const errors = data.rows.some(row => row.level === 'error');

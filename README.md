@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.08** is a self-hosted reporter for **AbuseIPDB** and
+**ThreatSignalRelay (TSR) 0.09** is a self-hosted reporter for **AbuseIPDB** and
 **SANS DShield**. Review evidence, see why a submission is held and enable
 each destination separately. Both start in **preview**. No API keys are needed
 to get started. Grafana and GeoLite2 are optional.
@@ -52,6 +52,12 @@ New setups require **two distinct destination ports** for a scan from one
 source to one WAN target. Repeated hits on the same port count once. Change
 the minimum under **Evidence** or in terminal setup. Existing values are
 preserved. See [decision rules](docs/reporter.md#decision-rules) for details.
+
+Open the **Evidence inspector** under **Run checks** to see verified events,
+held findings and stronger evidence for the same source. Optional
+[network and reputation context](docs/intelligence.md) adds cached AbuseIPDB
+confidence, GeoLite2 ASN and ISC Global INFOCon. All lookups are opt-in.
+Context cannot authorize a report.
 
 **Before enabling delivery**, read the [reporter guide](docs/reporter.md),
 validate your labels, timestamps, WAN ownership and exclusions, and inspect

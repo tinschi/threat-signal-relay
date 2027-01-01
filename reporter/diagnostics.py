@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Read-only checks on the same inputs and evidence rules used by the worker."""
 from collections import Counter
+from datetime import datetime, timezone
 import ipaddress
 import socket
 import ssl
@@ -9,6 +10,7 @@ from urllib.error import HTTPError, URLError
 
 from .config import INPUT, LABEL, decode, require
 from .inputs import FeedError, file_rows, loki_page, receive, request
+from .intelligence import read_context
 from .policy import BAD_ROW, HEARTBEAT, SECOND, WAN_GAP, WINDOW, Wan, review
 
 APPLICATIONS = {"filter_app": "packet", "wan_app": "wan", "alert_app": "alert",
@@ -127,7 +129,43 @@ def quantity(n, singular, plural=None):
     return f"{n:,} {word}"
 
 
-def diagnose(cfg, now, directory=INPUT, get=None):
+def inspect_evidence(trace, result, cfg, now):
+    """Produce a bounded, redacted view after the evidence decision."""
+    def stamp(seconds):
+        return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+    def proof(event, kind):
+        at, port, sid = event
+        if sid:
+            label = f"Suricata SID {sid}"
+        elif kind == "failed logins":
+            label = "Verified login failure"
+        else:
+            label = next((name + " observation" for name, ports in cfg.sensor_ports.items()
+                          if port in ports), "Dedicated decoy")
+        return dict(time=stamp(at // SECOND), port=port, label=label)
+
+    cases = {}
+    # Show selected and pending evidence first. Retain up to two alternative findings per source.
+    for candidate, hold in sorted(trace, key=lambda x: (
+            x[1] in ("Below distinct port threshold", "Stronger or more recent evidence selected"),
+            -x[0].rank, -x[0].last, x[0].src)):
+        if candidate.src not in cases and len(cases) >= 20:
+            continue
+        rows = cases.setdefault(candidate.src, [])
+        if len(rows) < 3:
+            rows.append(dict(kind=candidate.kind, reason=hold, categories=candidate.categories,
+                             hits=candidate.hits, ports=len(candidate.ports),
+                             events=[proof(e, candidate.kind) for e in candidate.proofs]))
+    summary, context = read_context(cases, now // SECOND)
+    sources = [dict(findings=rows, context=context.get(src, {})) for src, rows in cases.items()]
+    packets = [dict(time=stamp(p["time"]), port=int(p["dport"]), version=p["version"],
+                    protocol="TCP" if p["proto"] == 6 else "UDP")
+               for p in sorted(result.packets.values(), key=lambda p: -p["time"])[:10]]
+    return dict(sources=sources, packets=packets, fresh=result.fresh, **summary)
+
+
+def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     rows = []
     summary = Counter()
     checks = Counter()
@@ -174,7 +212,8 @@ def diagnose(cfg, now, directory=INPUT, get=None):
             add("warn", "No current matches", "Check job, application, hostname and facility. A quiet source can also be empty.")
         return dict(rows=rows, counts=dict(records=0, packets=0, abuse=0, waiting=0))
     try:
-        result = review(cfg, streams, now, checks=checks)
+        trace = [] if explain else None
+        result = review(cfg, streams, now, checks=checks, trace=trace)
     except BAD_ROW:
         add("error", "Conflicting evidence", "Check for conflicting Zeek UIDs or reused Cowrie event IDs. Resolve duplicate feeds before continuing.", 3)
         return dict(rows=rows)
@@ -287,6 +326,7 @@ def diagnose(cfg, now, directory=INPUT, get=None):
                 add("warn", "Unusable login evidence", "Check the strict v1 schema, dedicated ports, session start and source port. Never forward credentials.", 3)
         else:
             add("info", "Login correlation off", "Dedicated decoy ports can still contribute verified connections.", 3)
-    return dict(rows=rows, counts=dict(records=matched, abuse=len(result.candidates),
+    detail = dict(inspector=inspect_evidence(trace, result, cfg, now)) if explain else {}
+    return dict(rows=rows, **detail, counts=dict(records=matched, abuse=len(result.candidates),
                                       packets=len(result.packets) if result.fresh else 0,
                                       waiting=result.reasons["Waiting five minutes for stronger evidence"]))

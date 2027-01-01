@@ -53,7 +53,16 @@ assert trial["variants"]["2"]["block"][0]["packets"] == 1
 assert all(value not in json.dumps(trial) for value in (SRC, DST))
 print("Draft simulation compared both thresholds without creating a save receipt or returning addresses.")
 assert len(wizard_call("inspect", values=draft)["suggestions"]) == 3
+directory = Path("local/context")
+directory.mkdir(exist_ok=True)
+(directory / "GeoLite2-ASN-Blocks-IPv6.csv").write_text(
+    "network,autonomous_system_number,autonomous_system_organization\n3000::/64,64500,Fixture network\n",
+    encoding="utf-8")
+subprocess.run(["docker", "compose", "run", "--rm", "-T", "intel", "import-asn"], check=True)
 check = wizard_call("check", values=draft)
+assert check["inspector"]["sources"][0]["context"] == {"asn": 64500, "organization": "Fixture network"}
+assert not any(item in json.dumps(check) for item in (SRC, DST, "Synthetic", "50001"))
+print("Read-only reporter matched a synthetic network imported in the independent context volume.")
 assert check["counts"]["abuse"] == check["counts"]["packets"] == 1
 assert wizard_call("save", values=draft, receipt=check["receipt"])["saved"]
 print("Web setup discovered the mounted feed, checked evidence and saved a preview across containers.")

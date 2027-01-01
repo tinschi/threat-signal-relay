@@ -202,7 +202,7 @@ class Wizard:
         fingerprint = hashlib.sha256(repr(cfg).encode()).digest()
         if action == "check":
             self.checked = None
-            result = dict(diagnose(cfg, time.time_ns()))
+            result = dict(diagnose(cfg, time.time_ns(), explain=True))
             authorize(code)
             levels = {row["level"] for row in result["rows"]}
             if not locked(old) and "error" not in levels:

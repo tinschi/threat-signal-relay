@@ -5,6 +5,7 @@ from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from decimal import Decimal
 import ipaddress
+from itertools import islice
 import re
 
 from .config import decode, ip, port, require
@@ -46,6 +47,7 @@ class Candidate:
     last: int
     hits: int
     sid: int = 0
+    proofs: tuple = ()
 
 
 @dataclass
@@ -193,7 +195,7 @@ def parse_auth(line, seen, now, since, cfg):
     return row
 
 
-def auth_candidates(groups):
+def auth_candidates(groups, explain=False):
     by_source = defaultdict(list)
     for (src, dst, service), times in groups.items():
         window, best = deque(), None
@@ -203,7 +205,8 @@ def auth_candidates(groups):
                 window.popleft()
             if len(window) >= 3:
                 best = Candidate(src, "failed logins", 2, (18, 22) if service == 22 else (18,),
-                                 (service,), window[0], ts, len(window))
+                                 (service,), window[0], ts, len(window),
+                                 proofs=tuple((at, service, 0) for at in islice(window, 10)) if explain else ())
         if best:
             by_source[src].append(best)
     for src, items in by_source.items():
@@ -212,13 +215,14 @@ def auth_candidates(groups):
             yield next(iter(best.values()))
         else:
             yield Candidate(src, "failed logins", 2, (18, 22), (22, 23), min(c.first for c in best.values()),
-                            max(c.last for c in best.values()), sum(c.hits for c in best.values()))
+                            max(c.last for c in best.values()), sum(c.hits for c in best.values()),
+                            proofs=tuple(sorted(e for c in best.values() for e in c.proofs)))
 
 
 BAD_ROW = (KeyError, ValueError, IndexError, TypeError, RecursionError)
 
 
-def review(cfg, streams, now, since=0, checks=None):
+def review(cfg, streams, now, since=0, checks=None, trace=None):
     """Recompute the evidence window on each poll so late connections can qualify."""
     reasons = Counter()
     if checks is None:
@@ -288,7 +292,7 @@ def review(cfg, streams, now, since=0, checks=None):
     for f in by_uid.values():
         if f.dport in dedicated and (f.dport not in bound or f.uid in verified):
             checks["decoy_connections"] += 1
-            groups[(f.src, f.dst, "decoy connection", 0)].append((f.start, f.dport))
+            groups[(f.src, f.dst, "decoy connection", 0)].append((f.start, f.dport, 0))
         elif f.dport in bound:
             reasons["Awaiting matching decoy observation"] += 1
 
@@ -309,7 +313,7 @@ def review(cfg, streams, now, since=0, checks=None):
             reasons["No unique Zeek WAN handshake"] += 1
             continue
         checks["correlated"] += 1
-        groups[(src, dst, kind, sid if kind == "exploit" else 0)].append((at, dport))
+        groups[(src, dst, kind, sid if kind == "exploit" else 0)].append((at, dport, sid))
 
     if cfg.auth_host:
         for seen, line in streams.get("auth", []):
@@ -338,35 +342,46 @@ def review(cfg, streams, now, since=0, checks=None):
         auth_groups[(key[0], matches[0].dst, key[2])].append(at)
         checks["matched_logins"] += 1
 
-    eligible = list(auth_candidates(auth_groups))
+    eligible = list(auth_candidates(auth_groups, trace is not None))
     watch = set()
     for (src, _, kind, sid), hits in groups.items():
         hits.sort()
         if kind == "decoy connection":
             hits = [h for h in hits if h[0] >= hits[-1][0] - 120 * SECOND]
-        ports = tuple(sorted({p for _, p in hits}))
+        ports = tuple(sorted({p for _, p, _ in hits}))
         if kind == "scan":
             checks["scan_ports"] += len(ports)
         strong = kind == "exploit"
+        candidate = Candidate(src, kind, 3 if strong else 1, (15,) if strong else (14,),
+                              ports, hits[0][0], hits[-1][0], len(hits), sid,
+                              tuple(hits[:20]) if trace is not None else ())
         if not strong:
             if len(ports) < cfg.scan_ports:
                 reasons["Below distinct port threshold"] += 1
+                if trace is not None:
+                    trace.append((candidate, "Below distinct port threshold"))
                 continue
             if set(ports).intersection(cfg.auth_ports):
                 watch.add(src)
-        eligible.append(Candidate(src, kind, 3 if strong else 1, (15,) if strong else (14,),
-                                  ports, hits[0][0], hits[-1][0], len(hits), sid))
+        eligible.append(candidate)
     best = {}
     for c in sorted(eligible, key=lambda x: (x.rank, x.last, x.hits, x.ports, x.sid)):
         best[c.src] = c
+    if trace is not None:
+        trace.extend((c, "Stronger or more recent evidence selected") for c in eligible if best[c.src] is not c)
     ready = []
     for c in best.values():
         if not wan.fresh:
-            reasons["Stale WAN snapshots"] += 1
+            hold = "Stale WAN snapshots"
         elif c.rank == 1 and now - c.first < HOLD:
-            reasons["Waiting five minutes for stronger evidence"] += 1
+            hold = "Waiting five minutes for stronger evidence"
         elif c.rank == 1 and c.src in watch and not fresh_auth:
-            reasons["Waiting for a fresh authentication feed"] += 1
+            hold = "Waiting for a fresh authentication feed"
         else:
+            hold = ""
             ready.append(c)
+        if hold:
+            reasons[hold] += 1
+        if trace is not None:
+            trace.append((c, hold))
     return Review(sorted(ready, key=lambda c: (-c.rank, c.first, c.src)), packets, reasons, wan.own, wan.fresh, fresh_auth)

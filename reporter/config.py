@@ -116,6 +116,8 @@ class Settings:
         # Up to 0.07 the dedicated list doubled as the authenticated port list.
         if self.auth_host and not self.auth_ports:
             object.__setattr__(self, "auth_ports", tuple(n for n in self.decoy_ports if n in (22, 23)))
+            # Disabling the migrated feed must not silently turn its ports into Zeek-only decoys.
+            object.__setattr__(self, "decoy_ports", tuple(n for n in self.decoy_ports if n not in self.auth_ports))
         require(bool(self.auth_host) == bool(self.auth_ports))
         require(all(type(p) is int and p in (22, 23) for p in self.auth_ports))
         require(len(self.auth_ports) == len(set(self.auth_ports)))

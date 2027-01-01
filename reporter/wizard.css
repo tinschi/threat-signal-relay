@@ -86,6 +86,17 @@ legend{padding:0}
 .counters b{display:block;font-size:23px;font-weight:550;color:var(--mint)}
 .counters div:first-child b{color:var(--blue)}
 .counters div:last-child b{color:var(--gold)}
+#inspector{margin:20px 0 12px;overflow-wrap:anywhere}
+#inspector h3{margin:0;font-size:16px}
+#inspector details{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:12px 14px;margin:9px 0}
+#inspector summary{cursor:pointer;font-size:14px;color:inherit;font-weight:550}
+#inspector summary span{float:right;font-size:12px;padding:1px 5px}
+#inspector .eligible{color:var(--mint)}
+#inspector .held{color:var(--gold)}
+#inspector b,#inspector .intel{display:block;color:var(--blue);margin-top:12px}
+#inspector p,#inspector small{font-size:13px;color:var(--muted);margin:4px 0}
+#inspector ul{list-style:none;padding-left:12px;border-left:2px solid var(--focus);margin:10px 0 2px}
+#inspector li{font-size:13px;font-variant-numeric:tabular-nums;padding:3px 0}
 .check{padding:14px 0;align-items:flex-start;border-bottom:1px solid var(--line)}
 .check .state{display:grid;place-items:center;width:22px;height:22px;font-size:13px;border-radius:50%;font-weight:700;flex:none}
 .check.pass .state{color:var(--mint);background:#163b34}
@@ -104,6 +115,7 @@ aside{position:static}
 .steps small,.aside-note{display:none}
 }
 @media(max-width:640px){
+#inspector summary span{display:block;float:none;padding:2px 0 0 14px}
 .unlock,.sheet{padding:20px 16px}
 .unlock{margin-top:24px}
 .heading{align-items:flex-start;gap:7px}

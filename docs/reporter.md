@@ -111,6 +111,11 @@ are evidence matches before daily limits, cooldowns and delivery history.
 They are separate from submitted reports. The wizard shows the affected
 step for each warning. Correct the setting and run the checks again.
 
+Expand a source under **Evidence inspector** for UTC timestamps, public
+destination ports, verified event types and the decision for that source.
+See [private inspection and optional context](intelligence.md) for sampling
+limits and the separate terminal commands.
+
 | Result | What to check |
 | --- | --- |
 | Unavailable input | Confirm the mounted file, read access, complete lines, Docker DNS or Loki authorization. Check the URL from inside the reporter network. |
