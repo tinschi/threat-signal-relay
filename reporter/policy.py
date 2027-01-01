@@ -9,6 +9,7 @@ from itertools import islice
 import re
 
 from .config import decode, ip, port, require
+from .firewalls import DECODERS
 
 SECOND = 1_000_000_000
 DAY = 86400 * SECOND
@@ -159,22 +160,17 @@ def parse_alert(line):
 
 
 def parse_packet(line, cfg, at, wan):
-    cols = line.split(",")
-    require(cols[4:8] == [cfg.wan_interface, "match", "block", "in"])
-    require(cols[8] in ("4", "6"))
-    version = int(cols[8])
-    number, name, i = (15, 16, 18) if version == 4 else (13, 12, 15)
-    require((cols[number], cols[name].lower()) in (("6", "tcp"), ("17", "udp")))
-    proto = int(cols[number])
-    src, dst = ip(cols[i]), ip(cols[i + 1])
-    require(src.version == dst.version == version and wan.allows(str(src), str(dst), at))
-    sport, dport = port(cols[i + 2]), port(cols[i + 3])
-    if proto == 6:
-        require("S" in cols[i + 5] and set(cols[i + 5]) <= set("SEW"))
+    packet = DECODERS[cfg.packet_format][1](line)
+    require(packet.interface == cfg.wan_interface)
+    require((packet.reason, packet.action, packet.direction) == ("match", "block", "in"))
+    src, dst = str(packet.src), str(packet.dst)
+    require(wan.allows(src, dst, at) and packet.proto in (6, 17))
+    if packet.proto == 6:
+        require("S" in packet.flags and set(packet.flags) <= set("SEW"))
     else:
-        require(sport not in (53, 67, 68, 123, 443, 546, 547, 1900, 5353))
-    return dict(time=at // SECOND, sip=str(src), dip=str(dst), sport=str(sport), dport=str(dport),
-                proto=proto, version=version, flags="S" if proto == 6 else "")
+        require(packet.sport not in (53, 67, 68, 123, 443, 546, 547, 1900, 5353))
+    return dict(time=at // SECOND, sip=src, dip=dst, sport=str(port(packet.sport)), dport=str(port(packet.dport)),
+                proto=packet.proto, version=packet.src.version, flags="S" if packet.proto == 6 else "")
 
 
 def parse_auth(line, seen, now, since, cfg):

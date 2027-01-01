@@ -9,10 +9,12 @@ import re
 import threading
 import time
 
+from . import telemetry
 from .config import STATE, PROVIDERS, decode, load, require
-from .delivery import check_queue, ledger, process, totals, utc, paused
+from .delivery import check_queue, delivery_status, ledger, process, totals, utc, paused
 from .diagnostics import failure
 from .inputs import FeedError, receive, request
+from .perimeters import Perimeter
 from .policy import review, SECOND
 from .setup import credentials
 from .simulation import simulate
@@ -27,6 +29,8 @@ for filename in ("app.js", "core.js", "demo.js", "geo.js", "map.js", "reports.js
     ASSETS["/tools/src/" + filename] = "src/" + filename
 MIME = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
 status = {"state": "starting"}
+perimeter = Perimeter.current()
+monitoring = {"sources": {}}
 wizard = Wizard()
 POLL_BUDGET = 60
 SLOW_INPUT = "Input exceeded 60 seconds. Check collector load, Loki query latency and duplicate feeds."
@@ -46,11 +50,13 @@ def evaluate(db, cfg, now, since, streams, keys, send=request, *, clock=None):
                 abuse_ready=len(abuse), dshield_ready=packets,
                 abuse_paused=paused(db, "abuseipdb", now), dshield_paused=paused(db, "dshield", now),
                 rows={k: len(v) for k, v in streams.items()}, reasons=dict(result.reasons),
+                ages={k: (now - max(at for at, _ in v)) // SECOND for k, v in streams.items() if v},
+                delivery=delivery_status(db, now),
                 examples=[dict(kind=c.kind, categories=list(c.categories), hits=c.hits, time=utc(c.last))
                           for c in abuse[:5]])
 
 
-def read_window(cfg, now, deadline):
+def read_window(cfg, now, deadline, observations=None):
     """A slow backend must not keep starting new pages after the poll budget expires."""
     def remaining():
         left = deadline - time.monotonic()
@@ -61,8 +67,13 @@ def read_window(cfg, now, deadline):
     def get(req, limit):
         return request(req, limit, timeout=min(20, remaining()))
 
+    def observe(labels, stamp, line):
+        remaining()
+        if observations is not None and stamp > now + 5 * SECOND:
+            observations["future_rows"] += 1
+
     try:
-        streams = receive(cfg, now, get=get, observe=lambda *_: remaining())
+        streams = receive(cfg, now, get=get, observe=observe)
         remaining()
         return streams
     except Exception as error:
@@ -71,8 +82,21 @@ def read_window(cfg, now, deadline):
         raise FeedError(failure(error, cfg.source)) from None
 
 
+def monitor():
+    global monitoring
+    while True:
+        try:
+            monitoring = telemetry.collect(int(time.time()), known=monitoring["sources"])
+        except Exception:
+            monitoring = dict(error=True, sources={key: {"state": "unavailable"} for key in monitoring["sources"]})
+        time.sleep(30)
+
+
 def poll():
     global status
+    if perimeter.monitor:
+        status = dict(state="monitor", abuseipdb="off", dshield="off", schema="tsr_reporter")
+        return
     previous, db, since = None, None, 0
     while True:
         now = time.time_ns()
@@ -96,7 +120,8 @@ def poll():
                     if getattr(cfg, provider) == "report":
                         reason = f"Cannot load {provider} credentials. Check the state volume and return this destination to preview."
                         keys[provider] = credentials(provider)
-                streams = read_window(cfg, now, deadline) if cfg.abuseipdb != "off" or cfg.dshield != "off" else {}
+                observations = {"future_rows": 0}
+                streams = read_window(cfg, now, deadline, observations) if cfg.abuseipdb != "off" or cfg.dshield != "off" else {}
                 reason = "Settings changed during the poll. The worker will reload them."
                 require(load() == cfg)
                 reason = "The system clock moved backwards. Check clock synchronization."
@@ -112,6 +137,7 @@ def poll():
 
                 reason = "Cannot evaluate this poll. Check for conflicting sensor IDs and ledger errors."
                 snapshot = evaluate(db, cfg, now, since, streams, keys, checked_send, clock=time.time_ns)
+                snapshot.update(observations)
             else:
                 previous = None
             reason = "Cannot read the ledger. Check the state volume and available space."
@@ -143,6 +169,8 @@ class Handler(BaseHTTPRequestHandler):
         return hosts[0].lower()
 
     def setup_request(self):
+        if perimeter.monitor:
+            raise Problem("Monitoring only. Reporter setup is available on WAN profiles.", 403)
         host = self.local_host()
         origins = self.headers.get_all("Origin", [])
         if (not host or origins not in (["http://" + host], ["https://" + host])
@@ -183,16 +211,26 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(b"Use a local loopback address.", "text/plain", 403)
             return
         path = self.path.split("?", 1)[0]
+        if perimeter.monitor and path.startswith("/setup/"):
+            self.respond(b"Monitoring only. Reporter setup is available on WAN profiles.", "text/plain", 403)
+            return
         if path == "/test/examples.json":
             response = example()
             mime = "application/json"
+        elif path == "/metrics":
+            response = telemetry.metrics(status, monitoring)
+            mime = "text/plain; version=0.0.4"
         elif path in ("/status.json", "/health"):
-            value = status if path == "/status.json" else {"state": status["state"]}
+            value = dict(status, monitoring=monitoring, zone=perimeter.zone,
+                         profile=perimeter.name) if path == "/status.json" else {"state": status["state"]}
             response = json.dumps(value).encode()
             mime = "application/json"
         elif path in ASSETS:
             asset = ROOT / ASSETS[path]
             response = asset.read_bytes()
+            if perimeter.name and path in ("/", "/setup/"):
+                response = response.replace(b"docker compose run", (perimeter.command + " run").encode("ascii"))
+                response = response.replace(b"local/input/", ("local/" + perimeter.name + "/input/").encode("ascii"))
             mime = MIME.get(asset.suffix, "text/plain")
         else:
             self.send_error(404)
@@ -226,6 +264,7 @@ def main():
         msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
     host = "" if os.environ.get("TSR_BIND") == "all" else "127.0.0.1"
     with ThreadingHTTPServer((host, 8787), Handler) as server:
+        threading.Thread(target=monitor, daemon=True).start()
         threading.Thread(target=poll, daemon=True).start()
         server.serve_forever()
 

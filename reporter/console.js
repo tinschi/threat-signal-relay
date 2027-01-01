@@ -19,13 +19,92 @@ function rows(id, values, placeholder) {
     box.append(row);
   }
 }
+const age = seconds => seconds < 60 ? seconds + 's ago' :
+  seconds < 3600 ? Math.floor(seconds / 60) + ' min ago' : Math.floor(seconds / 3600) + 'h ago';
+function drawHealth(s, monitor) {
+  const box = el('health-list'), readings = [], data = s.monitoring || {};
+  const add = (label, status, detail, level = '') => readings.push({ label, status, detail, level });
+  const names = { flow: 'Zeek TCP', packet: 'Firewall blocks', alert: 'Suricata', wan: 'WAN snapshots', auth: 'Login feed',
+    sensor_opencanary: 'OpenCanary', sensor_cowrie: 'Cowrie', sensor_conpot: 'Conpot', sensor_heralding: 'Heralding',
+    sensor_dionaea: 'Dionaea', sensor_tpot: 'T-Pot', dns: 'Zeek DNS', tls: 'Zeek TLS', notices: 'Zeek notices',
+    weird: 'Zeek anomalies', loss: 'Zeek capture loss', ip_blocks: 'pfBlockerNG IP', dnsbl: 'pfBlockerNG DNSBL', haproxy: 'HAProxy' };
+  for (const [key, total] of Object.entries(s.rows || {})) {
+    const waited = key === 'auth' && !s.auth_ready || key === 'wan' && !s.wan_ready;
+    const detail = count(total) + ' records' + (s.ages?.[key] !== undefined ? ' · Last event ' + age(s.ages[key]) : '');
+    add(names[key], waited ? 'Waiting' : total ? 'Received' : 'Quiet',
+      waited ? (key === 'auth' ? 'Check the ready heartbeat within 150 seconds.' : 'Verify snapshots and ownership.') :
+        total ? detail : 'No matches. Check the feed labels or wait for traffic.', waited ? 'alert' : total ? '' : 'quiet');
+  }
+  if (s.future_rows) add('Input clock', 'Ahead', count(s.future_rows) + ' timestamps over 5s ahead. Check clock synchronization.', 'alert');
+  for (const [key, item] of Object.entries(s.delivery || {})) {
+    const failed = !['confirmed', 'transported'].includes(item.state);
+    const reason = { 401: 'Check the credentials.', 403: 'Check account access.', 429: 'Rate limit reached.' }[item.code];
+    add(key === 'dshield' ? 'SANS DShield' : 'AbuseIPDB', item.code ? 'HTTP ' + item.code : 'Unconfirmed',
+      item.time.slice(11, 19) + ' UTC · ' + (item.state === 'retry' ? 'Rejected batch queued for retry' : item.state) +
+      (reason ? ' · ' + reason : ''), failed ? 'alert' : '');
+  }
+  const metrics = { records: 'records', nxdomain: 'NXDOMAIN', established: 'established', peak_loss_pct: '% peak loss',
+    groups: 'groups', ipv6: 'IPv6', sessions: 'current sessions', requests: 'lifetime requests' };
+  const statuses = { clock: 'Check clock', stale: 'Stale', partial: 'Partial snapshot', quiet: 'Quiet',
+    missing: 'Missing file', unavailable: 'Unreadable', current: 'Current' };
+  for (const [key, item] of Object.entries(data.sources || {})) {
+    const values = item.values || {};
+    const parts = Object.entries(values).filter(([k]) => k !== 'records' || key !== 'haproxy')
+      .map(([k, v]) => v.toLocaleString('en-US', {maximumFractionDigits:4}) + ' ' + metrics[k]);
+    if (item.age !== undefined) parts.push(age(item.age));
+    if (item.invalid) parts.push(count(item.invalid) + ' invalid');
+    if (item.ahead) parts.push(count(item.ahead) + ' ahead');
+    const loss = values.peak_loss_pct > 0 && item.state === 'current';
+    add(names[key], loss ? 'Loss detected' : statuses[item.state], parts.join(' · ') || 'Check the mounted snapshot.',
+      item.state === 'quiet' ? 'quiet' : loss || item.state !== 'current' ? 'alert' : '');
+  }
+  if (data.error || (data.checked && Date.now() / 1000 - data.checked > 120)) {
+    add('Health checks', 'Delayed', 'Check the monitor directory and worker clock.', 'alert');
+  }
+  const warnings = readings.filter(r => r.level === 'alert').length;
+  put('health-summary', warnings ? warnings + (warnings === 1 ? ' needs attention' : ' need attention') :
+    readings.length ? readings.length + (readings.length === 1 ? ' check' : ' checks') : 'No readings yet');
+  el('health-summary').classList.toggle('alert', !!warnings);
+  put('health-note', 'Quiet feeds can be normal. Optional monitoring data never enters the reporting queue.');
+  box.replaceChildren();
+  for (const row of readings.sort((a, b) => Number(b.level === 'alert') - Number(a.level === 'alert'))) {
+    const item = document.createElement('article'), title = document.createElement('div'), label = document.createElement('b');
+    const value = document.createElement('span'), detail = document.createElement('p');
+    title.className = 'title';
+    label.textContent = row.label;
+    value.textContent = row.status;
+    value.className = row.level;
+    detail.textContent = row.detail;
+    title.append(label, value);
+    item.append(title, detail);
+    box.append(item);
+  }
+  put('monitor-help', 'Optional snapshots · local/' + (s.profile ? s.profile + '/' : '') +
+    'monitor · Zeek JSON, pfBlockerNG CSV and HAProxy Prometheus text · Refresh every 30s');
+  if (monitor && el('health').dataset.monitor !== 'yes') {
+    el('health').open = true;
+    el('health').dataset.monitor = 'yes';
+  }
+}
 function draw(s) {
+  const monitor = s.state === 'monitor' || Boolean(s.zone && s.zone !== 'wan');
+  for (const part of document.querySelectorAll('#guide, #start, .cards, .strip, .hint, #setup')) part.hidden = monitor;
+  const profile = s.profile ? s.profile + ' · ' + s.zone.toUpperCase() + ' · ' : '';
+  drawHealth(s, monitor);
+  if (monitor) {
+    state('status', 'off', 'Monitoring only');
+    put('stamp', profile + 'Local snapshots');
+    el('intro').hidden = false;
+    put('intro-title', 'Monitoring only');
+    put('intro-text', 'Delivery and reporter setup are disabled for this segment. Test mode uses fictional WAN data.');
+    return;
+  }
   const running = s.state === 'running', paused = s.state === 'paused';
   const fallback = s.state === 'setup' ? 'preview' : 'unknown';
   state('status', s.state, { setup: 'Setup required', running: 'Worker running' }[s.state]);
   state('abuseipdb', s.abuseipdb || fallback);
   state('dshield', s.dshield || fallback);
-  put('stamp', (running ? (s.source === 'loki' ? 'Loki' : 'Local feed') : 'Local worker') +
+  put('stamp', profile + (running ? (s.source === 'loki' ? 'Loki' : 'Local feed') : 'Local worker') +
     (s.time ? ' · Last poll ' + new Date(s.time).toISOString().slice(11, 19) + ' UTC' : ''));
   el('intro').hidden = running && ((s.abuseipdb === 'off' && s.dshield === 'off') ||
     (s.wan_ready && (s.zeek || s.abuseipdb === 'off')));
@@ -57,7 +136,12 @@ async function refresh() {
     const res = await fetch('/status.json', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
     if (!res.ok) throw new Error();
     draw(await res.json());
-  } catch { draw({ state: 'paused' }); }
+  } catch {
+    if (el('health').dataset.monitor === 'yes') {
+      state('status', 'paused', 'Disconnected');
+      put('health-summary', 'Readings may be stale');
+    } else draw({ state: 'paused' });
+  }
   setTimeout(refresh, 15000);
 }
 el('examples-open').onclick = async () => {

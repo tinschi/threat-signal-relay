@@ -9,6 +9,7 @@ import time
 from urllib.error import HTTPError, URLError
 
 from .config import INPUT, LABEL, decode, require
+from .firewalls import DECODERS, filterlog_header
 from .inputs import FeedError, file_rows, loki_page, receive, request
 from .intelligence import read_context
 from .policy import BAD_ROW, HEARTBEAT, SECOND, WAN_GAP, WINDOW, Wan, review
@@ -94,9 +95,9 @@ def inventory(source, url, apps, now, directory=INPUT, get=None):
             return
         interface = node = ""
         if isinstance(body, str) and kind == "packet":
-            cols = body.split(",", 8)
-            if len(cols) == 9 and cols[5:8] == ["match", "block", "in"]:
-                interface = safe_label(cols[4])
+            header = filterlog_header(body)
+            if header and header[1:] == ("match", "block", "in"):
+                interface = safe_label(header[0])
         elif isinstance(body, str) and kind == "flow":
             try:
                 row = decode(body)
@@ -245,10 +246,10 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     elif not packets:
         add("warn", "No recent firewall packets", "No filterlog rows in the last 15 minutes. Check the packet application, job and hostname or wait for traffic.")
     else:
-        fields = [line.split(",", 8) for line in packets]
-        valid = [f for f in fields if len(f) == 9 and f[7] in ("in", "out")]
-        inbound = [f for f in valid if f[5:8] == ["match", "block", "in"]]
-        count = sum(f[4] == cfg.wan_interface for f in inbound)
+        header = DECODERS[cfg.packet_format][0]
+        valid = [fields for line in packets if (fields := header(line))]
+        inbound = [f for f in valid if f[1:] == ("match", "block", "in")]
+        count = sum(f[0] == cfg.wan_interface for f in inbound)
         if not valid:
             add("warn", "Unexpected packet format", "Use raw pfSense-compatible filterlog CSV without the syslog envelope.")
         elif not inbound:

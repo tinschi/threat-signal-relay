@@ -18,7 +18,7 @@ async function run() {
       directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tsr-sandbox-'));
       worker = spawn(process.env.TSR_PYTHON || 'python3', ['-m', 'reporter.server'], {
         cwd: path.join(__dirname, '..'), env: { ...process.env, TSR_STATE: directory, TSR_INPUT: directory,
-          TSR_INTEL: directory, TSR_CONTEXT: directory, TSR_BIND: 'loopback' },
+          TSR_INTEL: directory, TSR_CONTEXT: directory, TSR_MONITOR: directory, TSR_BIND: 'loopback' },
         windowsHide: true, stdio: ['ignore', 'ignore', 'inherit']
       });
     }
@@ -65,10 +65,27 @@ async function run() {
       reasons: { 'Waiting five minutes for stronger evidence': 1 } }));
     assert.match(await page.locator('#examples').innerText(), /18, 22/);
     assert.match(await page.locator('#abuse-note').innerText(), /2 distinct destination ports/);
+    await page.evaluate(() => draw({ state: 'running', abuseipdb: 'preview', dshield: 'preview', zone: 'wan',
+      profile: 'uplink-a', wan_ready: true, zeek: true, rows: {flow: 4, auth: 0}, ages: {flow: 90}, future_rows: 2,
+      auth_enabled: true, auth_ready: false, delivery: {dshield: {time: new Date().toISOString(), state: 'retry', code: 429}},
+      monitoring: {sources: {loss: {state: 'current', age: 55, values: {peak_loss_pct: 0.125, records: 2}},
+        dns: {state: 'current', age: 80, values: {nxdomain: 2, records: 53}}, dnsbl: {state: 'missing'},
+        haproxy: {state: 'current', age: 10, values: {sessions: 34, requests: 542}}}} }));
+    await page.click('#health summary');
+    const health = await page.innerText('#health-list');
+    for (const word of ['Loss detected', 'heartbeat', 'HTTP 429', '2 NXDOMAIN', '34 current sessions', 'Missing file', 'Ahead']) {
+      assert.ok(health.includes(word), word);
+    }
+    if (process.env.TSR_CAPTURE) await page.screenshot({path: path.join(process.env.TSR_CAPTURE, 'health.png'), fullPage:true});
     for (const width of [1000, 770, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await page.locator('body').evaluate(body => body.scrollWidth <= innerWidth), 'Console overflows at ' + width);
     }
+    await page.evaluate(() => draw({ state: 'monitor', profile: 'inside', zone: 'lan', monitoring: { sources: {} } }));
+    assert.ok(await page.locator('#setup').isHidden() && await page.locator('#guide').isHidden());
+    assert.ok(await page.locator('#health-list').isVisible() || await page.locator('#health[open]').isVisible());
+    assert.match(await page.innerText('#monitor-help'), /local\/inside\/monitor/);
+    assert.equal((await fetch(host + '/metrics')).status, 200);
     await page.click('a[href="/tools/#overview"]');
     await page.locator('#map-view circle').first().waitFor();
     assert.deepEqual(errors, []);

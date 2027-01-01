@@ -105,7 +105,8 @@
 
   function updateSource() {
     const loki = $('loki').checked;
-    $('source-name').textContent = loki ? session.loki : 'local/input/events.jsonl';
+    const root = session.profile ? 'local/' + session.profile : 'local';
+    $('source-name').textContent = loki ? session.loki : root + '/input/events.jsonl';
     $('source-hint').textContent = loki ? 'Authorized from the terminal. Check the latest records for each application.' :
       session.loki ? 'Read from the Docker host. Use a complete rolling snapshot.' :
         'Read from the Docker host. To use Loki, authorize its URL when you generate a new link.';

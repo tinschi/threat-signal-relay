@@ -6,6 +6,7 @@ import json
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .collector import plan
+from .perimeters import Perimeter
 
 ALLOY = r'''// Use an append-only, normalized input. Never point this at raw honeypot logs.
 loki.source.file "tsr_evidence" {
@@ -53,6 +54,8 @@ printf '{"time_ns":%s000000000,"line":"WAN_TARGETS_V1 %s"}\n' "$ts" "${addresses
 
 
 def kit(cfg):
+    profile = Perimeter.current()
+    root = "local/" + profile.name if profile.name else "local"
     files = {"plan.json": json.dumps(plan(cfg), indent=2, sort_keys=True) + "\n", "tsr-evidence.alloy": ALLOY}
     names = []
     streams = cfg.streams()
@@ -71,11 +74,11 @@ def kit(cfg):
     files["START.md"] = (
         "# Private collector kit\n\n"
         "Review the labels and WAN interface in plan.json. Keep this directory private.\n"
-        "Use the reporter guide in docs/collector.md. Put plan.json and trusted snapshots in local/collector.\n"
+        f"Use the reporter guide in docs/collector.md. Put plan.json and trusted snapshots in {root}/collector.\n"
         "Choose Local file for the bundled collector. The Alloy configuration is optional for existing append-only pipelines.\n\n"
         "## Required inputs for this draft\n\n" + "".join("- " + name + "\n" for name in names) +
         "\nStart the isolated local collector and reporter from the project directory.\n\n"
-        "```sh\ndocker compose -f compose.yaml -f compose.collector.yaml up -d --build\n```\n"
+        f"```sh\n{profile.command} -f compose.yaml -f compose.collector.yaml up -d --build\n```\n"
     )
     out = io.BytesIO()
     with ZipFile(out, "w", compression=ZIP_DEFLATED) as z:

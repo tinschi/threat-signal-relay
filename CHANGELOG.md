@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.10 — 2027-01-01
+
+- Add source health, heartbeat warnings, clock checks and the latest provider outcome to the console.
+- Read optional local Zeek, pfBlockerNG and HAProxy snapshots independently of reporting and export aggregate Prometheus gauges.
+- Generate separate Compose projects for named WANs and monitoring-only LAN, DMZ or other segments.
+- Separate packet decoding and provider wire formats from the evidence policy and delivery ledger.
+- Normalize tracked text to LF for consistent archives across hosts.
+
 ## 0.09 — 2027-01-01
 
 - Inspect verified events, displaced scans, held decisions and eligible firewall packets during authorized setup checks.

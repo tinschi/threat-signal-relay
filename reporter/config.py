@@ -86,8 +86,11 @@ class Settings:
     zeek_app: str = "zeek_conn"
     wan_app: str = "wan-addresses"
     auth_app: str = "auth"
+    packet_format: str = "filterlog"
 
     def __post_init__(self):
+        from .firewalls import DECODERS
+        require(isinstance(self.packet_format, str) and self.packet_format in DECODERS)
         require(self.source in ("files", "loki") and isinstance(self.loki, str))
         if self.source == "loki":
             loki_url(self.loki)

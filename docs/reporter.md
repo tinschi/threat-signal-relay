@@ -1,6 +1,6 @@
 # Reporter guide
 
-The reporter evaluates evidence for one WAN boundary. This release has two
+Each reporter evaluates evidence for one WAN boundary. This release has two
 independent destinations. Neither requires Grafana, GeoLite2 or a honeypot.
 
 ```text
@@ -50,6 +50,8 @@ with a port). The setup API also checks the browser origin. Health probes
 should use the loopback address. For a different local port, open
 `/setup/` on the forwarded port and enter the code. Run a separate project,
 state volume and local port for each independently managed WAN boundary.
+See [System health and perimeters](monitoring.md) to create isolated profiles
+and inspect optional local monitoring data.
 Do not mount the Docker socket.
 
 ## Test mode

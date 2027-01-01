@@ -44,6 +44,7 @@ jobs:
           node tests/console.cjs --compose
           python3 tests/compose_preview.py
           python3 tests/collector_stack.py
+          python3 tests/perimeter_stack.py
       - name: Remove disposable test volumes
         if: always()
         run: docker compose -f compose.yaml -f compose.collector.yaml down -v

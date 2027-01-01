@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.09** is a self-hosted reporter for **AbuseIPDB** and
+**ThreatSignalRelay (TSR) 0.10** is a self-hosted reporter for **AbuseIPDB** and
 **SANS DShield**. Review evidence, see why a submission is held and enable
 each destination separately. Both start in **preview**. No API keys are needed
 to get started. Grafana and GeoLite2 are optional.
@@ -58,6 +58,11 @@ held findings and stronger evidence for the same source. Optional
 [network and reputation context](docs/intelligence.md) adds cached AbuseIPDB
 confidence, GeoLite2 ASN and ISC Global INFOCon. All lookups are opt-in.
 Context cannot authorize a report.
+
+Open **System health** to check source activity, heartbeats, clock skew and
+provider responses. The [monitoring guide](docs/monitoring.md) covers optional
+Zeek, pfBlockerNG and HAProxy snapshots, Prometheus metrics, independent WAN
+profiles and monitoring-only LAN, DMZ and other segments.
 
 **Before enabling delivery**, read the [reporter guide](docs/reporter.md),
 validate your labels, timestamps, WAN ownership and exclusions, and inspect
@@ -174,6 +179,18 @@ The browser and CLI share [input adapters](src/core.js) and
 [report generators](src/reports.js). The [reporter policy](reporter/policy.py)
 evaluates the original evidence and keeps the [delivery ledger](reporter/delivery.py)
 separate. The reduced dashboard stream cannot be used to reconstruct submissions.
+
+To extend the reporter, pair a diagnostic header reader with a strict
+[firewall decoder](reporter/firewalls.py). Keep WAN ownership, inbound
+direction, protocol and flag checks in the shared policy. The only active
+reporter format is raw pfSense-compatible filterlog. A new format also needs
+explicit selection, collector support and negative tests for ambiguous input.
+
+The [provider adapters](reporter/providers.py) define fixed endpoints, payloads,
+success criteria and permitted retry codes. Adding a service also requires
+separate credentials, opt-in mode controls, a ledger policy, preview behavior
+and simulated responses. No dynamic adapter loading or user-defined submission
+URLs are supported.
 
 When contributing, include synthetic fixtures, update the [changelog](CHANGELOG.md)
 and keep the interface, documentation and commit messages in English.

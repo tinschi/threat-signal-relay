@@ -13,6 +13,7 @@ from . import setup
 from .config import LABEL, PROVIDERS, SENSORS, Settings, decode, ip, load
 from .diagnostics import APPLICATIONS, diagnose, failure, inventory
 from .kit import kit
+from .perimeters import Perimeter
 from .simulation import simulate
 
 LABELS = {f.name for f in fields(Settings) if f.name.endswith(("_host", "_job", "_app", "_interface", "_node"))}
@@ -64,7 +65,8 @@ def initial(ticket, old):
     values = {k: list(v) if isinstance(v, tuple) else v for k, v in defaults.items() if k in EDITABLE}
     values.update(dynamic=not defaults["wan_addresses"], zeek=bool(defaults["zeek_host"]),
                   cowrie=bool(defaults["auth_host"]))
-    return dict(values=values, loki=ticket["loki"], locked=locked(old), remaining=ticket["expires"] - int(time.time()),
+    return dict(values=values, loki=ticket["loki"], profile=Perimeter.current().name,
+                locked=locked(old), remaining=ticket["expires"] - int(time.time()),
                 off=[p for p in PROVIDERS if defaults[p] == "off"])
 
 
@@ -90,6 +92,8 @@ def draft(data, ticket, old):
     if set(data) != EDITABLE or not all(type(data[k]) is bool for k in ("dynamic", "zeek", "cowrie")):
         raise Problem("Incomplete setup. Reload the page and check all steps.")
     values = dict(data)
+    if old:
+        values["packet_format"] = old.packet_format
     zeek, cowrie = values.pop("zeek"), values.pop("cowrie")
     if not zeek:
         values.update(zeek_host="", zeek_node="", zeek_interface="", sensor_ports={}, decoy_ports=[])

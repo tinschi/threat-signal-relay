@@ -1,62 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Separate, opt-in transports and a persist-before-send ledger."""
-import base64
-from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
-import hmac
 import ipaddress
 import json
-import os
 import sqlite3
 from urllib.error import HTTPError
-from urllib.parse import urlencode
-from urllib.request import Request
 
 from .config import decode, ip, require
 from .policy import DAY, ESCALATE, SECOND, WINDOW
+from .providers import ABUSE, DSHIELD, DESTINATIONS, utc
 
-ABUSE = "https://api.abuseipdb.com/api/v2/report"
-DSHIELD = "https://www.dshield.org/submitapi/"
 BATCH_SIZE = 1000
-
-
-def utc(t):
-    return datetime.fromtimestamp(t // SECOND, timezone.utc).isoformat()
-
-
-def comment(candidate):
-    c = candidate
-    if c.kind == "failed logins":
-        name = {22: "SSH", 23: "Telnet"}
-        protocols = " and ".join(name[n] for n in c.ports)
-        text = f"Dedicated decoy recorded {c.hits} failed {protocols} logins. At least three per protocol within five minutes."
-    elif c.kind == "exploit":
-        text = f"Possible exploit attempt matched reviewed IDS signature {c.sid}. Compromise unconfirmed."
-    elif c.kind == "decoy connection":
-        text = "Unsolicited TCP connection to a dedicated decoy. Intent unknown."
-    else:
-        text = "Suspected inbound TCP probe matching a scan signature. Intent unknown."
-    ports = ", ".join(map(str, c.ports[:20]))
-    return f"{text} Zeek verified the WAN TCP handshake. Destination ports {ports}. Observed {utc(c.last)}."
-
-
-def abuse_request(c, credentials):
-    body = urlencode(dict(ip=c.src, categories=",".join(map(str, c.categories)), comment=comment(c),
-                          timestamp=utc(c.last))).encode()
-    return Request(ABUSE, data=body, headers={"Key": credentials["key"], "Accept": "application/json",
-                                              "Content-Type": "application/x-www-form-urlencoded"})
-
-
-def dshield_request(packets, credentials):
-    user = credentials["user"]
-    nonce = base64.b64encode(os.urandom(8)).decode()
-    digest = hmac.digest((nonce + user).encode(), credentials["key"].encode(), "sha256")
-    signature = base64.b64encode(digest).decode()
-    auth = f"ISC-HMAC-SHA256 Credentials={signature} Userid={user} Nonce={nonce}"
-    body = json.dumps(dict(type="firewall", logs=packets, authheader=auth), separators=(",", ":")).encode()
-    return Request(DSHIELD, data=body, headers={"Content-Type": "application/json", "User-Agent": "ThreatSignalRelay/0.09",
-                                                "X-ISC-Authorization": auth, "X-ISC-LogType": "firewall"})
 
 
 def ledger(path):
@@ -70,6 +25,7 @@ def ledger(path):
             id TEXT PRIMARY KEY, at INTEGER, body TEXT, state TEXT NOT NULL, attempted INTEGER
         );
         CREATE TABLE IF NOT EXISTS pause (name TEXT PRIMARY KEY, until INTEGER);
+        CREATE TABLE IF NOT EXISTS outcomes (name TEXT PRIMARY KEY, at INTEGER, state TEXT, code INTEGER);
         CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT);
         CREATE INDEX IF NOT EXISTS packets_state_time ON packets(state, at);
         CREATE INDEX IF NOT EXISTS attempts_time ON attempts(at);
@@ -85,6 +41,8 @@ def check_queue(db, cfg):
     # Keep unsent work on an ordinary restart. Invalidate it on changes to its trust boundary.
     scope = (cfg.dshield, cfg.source, cfg.loki, cfg.firewall_host, cfg.firewall_job, cfg.wan_interface,
              cfg.wan_addresses, cfg.exclusions, cfg.filter_app, cfg.wan_app, cfg.facility)
+    if cfg.packet_format != "filterlog":
+        scope += (cfg.packet_format,)
     digest = hashlib.sha256(json.dumps(scope).encode()).hexdigest()
     previous = db.execute("SELECT value FROM settings WHERE name='scope'").fetchone()
     if not previous or previous[0] != digest:
@@ -123,27 +81,33 @@ def retry_delay(value, now):
     return 3600 * SECOND
 
 
-def transmit(req, send, now, source=None):
+def delivery_status(db, now):
+    """Keep only the latest disposition and HTTP code per provider, never the body."""
+    snapshot = {}
+    for name, at, state, code in db.execute("SELECT name,at,state,code FROM outcomes WHERE at>?", (now - DAY,)):
+        if name in DESTINATIONS and state in ("confirmed", "transported", "retry", "failed", "uncertain"):
+            snapshot[name] = dict(time=utc(at), state=state, code=code if type(code) is int else 0)
+    return snapshot
+
+
+def transmit(adapter, req, send, now, source=None):
     """The SANS response confirms HTTP transport only. Never log response bodies."""
     try:
+        require(req.full_url == adapter.url and req.get_method() == "POST")
         body = send(req, 65536)
-        if source is None:
-            return "transported", 0
-        data = decode(body)["data"]
-        require(ip(data["ipAddress"]) == ip(source))
-        return "confirmed", 0
+        return adapter.result(body, source), 0, 200
     except HTTPError as exc:
         delay = 300 * SECOND
         state = "failed" if 400 <= exc.code < 500 else "uncertain"
         if exc.code in (401, 403, 429):
             value = (exc.headers or {}).get("Retry-After", "")
             delay = max(930 * SECOND, retry_delay(value, now))
-            if source is None and req.full_url == DSHIELD and exc.url == DSHIELD:
+            if exc.code in adapter.retry_codes and exc.url == adapter.url:
                 state = "retry"
         exc.close()
-        return state, delay
+        return state, delay, exc.code
     except Exception:
-        return "uncertain", 300 * SECOND
+        return "uncertain", 300 * SECOND, 0
 
 
 def process(db, cfg, review, now, secrets, send, *, clock=None):
@@ -151,6 +115,7 @@ def process(db, cfg, review, now, secrets, send, *, clock=None):
     reasons = review.reasons
     with db:
         db.execute("DELETE FROM attempts WHERE at<=?", (now - DAY,))
+        db.execute("DELETE FROM outcomes WHERE at<=?", (now - DAY,))
         db.execute("DELETE FROM packets WHERE coalesce(attempted,at)<=?", (now - DAY,))
     quota = cfg.daily_limit - db.execute("SELECT count(*) FROM attempts").fetchone()[0]
     active = cfg.abuseipdb == "report"
@@ -167,11 +132,13 @@ def process(db, cfg, review, now, secrets, send, *, clock=None):
         quota -= 1
         ready.append(c)
         if active:
-            req = abuse_request(c, secrets["abuseipdb"])
+            adapter = DESTINATIONS["abuseipdb"]
+            req = adapter.build(c, secrets["abuseipdb"])
             with db:
                 db.execute("INSERT INTO attempts VALUES (?, ?, ?, 'pending')", (c.src, now, c.rank))
-            state, delay = transmit(req, send, now, c.src)
+            state, delay, code = transmit(adapter, req, send, now, c.src)
             with db:
+                db.execute("INSERT OR REPLACE INTO outcomes VALUES ('abuseipdb',?,?,?)", (now, state, code))
                 db.execute("UPDATE attempts SET state=? WHERE ip=? AND at=?", (state, c.src, now))
                 if delay:
                     hold(db, "abuseipdb", now + delay)
@@ -201,14 +168,16 @@ def process(db, cfg, review, now, secrets, send, *, clock=None):
                 ids.append((key,))
                 data.append(packet)
             if data:
-                req = dshield_request(data, secrets["dshield"])
+                adapter = DESTINATIONS["dshield"]
+                req = adapter.build(data, secrets["dshield"])
                 db.executemany("UPDATE packets SET state='pending', attempted=?, body=NULL WHERE id=?",
                                [(now, key) for key, in ids])
                 hold(db, "dshield", now + WINDOW)
         if data:
-            state, delay = transmit(req, send, now)
+            state, delay, code = transmit(adapter, req, send, now)
             received = max(now, clock()) if clock else now
             with db:
+                db.execute("INSERT OR REPLACE INTO outcomes VALUES ('dshield',?,?,?)", (received, state, code))
                 if state == "retry":
                     # Keep pending rows body-free until the provider has definitively refused the batch.
                     db.executemany("UPDATE packets SET state='queued', body=?, attempted=NULL WHERE id=? AND state='pending'",

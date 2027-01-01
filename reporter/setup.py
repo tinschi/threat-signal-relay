@@ -14,6 +14,7 @@ import tempfile
 import time
 
 from .config import LABEL, STATE, PROVIDERS, SENSORS, Settings, decode, ip, load, loki_url, port, require
+from .perimeters import Perimeter
 
 ACCESS = "setup-access.json"
 ACCESS_SECONDS = 1200
@@ -60,7 +61,7 @@ def grant():
     url = checked(prompt, current, lambda s: "" if s in ("", "-") else loki_url(s), LOKI_HINT)
     code = issue(url)
     print("\nPrivate setup link. Open on the Docker host. Never share this link or code.")
-    print("http://127.0.0.1:8787/setup/#" + code)
+    print(f"http://127.0.0.1:{Perimeter.current().port}/setup/#" + code)
     print("Or paste this code on the local Setup page: " + code)
     print("The wizard cannot activate submissions. Run setup revoke to cancel access.")
 
@@ -232,6 +233,8 @@ def wizard(old=None):
 
 
 def change(name, mode):
+    if Perimeter.current().monitor:
+        raise SetupError("Monitoring only. Delivery settings are available on WAN profiles.")
     if name not in PROVIDERS or mode not in ("preview", "report", "off"):
         raise SetupError("Choose abuseipdb or dshield and use enable, preview or off.")
     try:
@@ -270,6 +273,8 @@ def change(name, mode):
 
 def main(args):
     os.umask(0o077)
+    if Perimeter.current().monitor:
+        raise SetupError("Monitoring only. Place local snapshots in the profile's monitor directory.")
     if (args in ([], ["web"]) or args[:1] == ["enable"]) and not sys.stdin.isatty():
         raise SetupError("Use an interactive terminal. Run docker compose run --rm setup without -T.")
     with settings_lock():

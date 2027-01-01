@@ -43,6 +43,17 @@ section,details,.strip{background:var(--card);border:1px solid var(--line);borde
 .rows div{padding:6px 0}
 .rows b{color:var(--gold);white-space:nowrap}
 #examples b{color:var(--mint)}
+#health{margin-bottom:16px}
+#health summary{color:inherit;font-size:15px}
+#health-summary{display:inline-block;font-size:12px;margin-left:10px;font-weight:550;color:var(--mint)}
+#health-summary.alert,#health-list .alert{color:var(--gold)}
+#health-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px;margin:15px 0}
+#health-list article{background:#0d141e;border:1px solid var(--line);border-radius:9px;padding:13px;font-size:13px;overflow-wrap:anywhere}
+#health-list span{font-size:12px;color:var(--mint)}
+#health-list .quiet{color:var(--blue)}
+#health-list .title{flex-wrap:wrap;gap:6px}
+#health-list p{font-variant-numeric:tabular-nums;margin:4px 0 0}
+#monitor-help,#stamp{overflow-wrap:anywhere}
 .hint h2,summary{font-size:14px;font-weight:600}
 .hint{background:#111b2b;border-color:#293a53}
 summary{cursor:pointer;color:var(--mint)}
