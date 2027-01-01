@@ -1,10 +1,8 @@
 -----------------------------------------------------------------------------------------------------------------------------------
->
->
-> [!WARNING] **Work in Progress (WIP):** This project is still under active development. Features may still change or be incomplete.
->
->
->
+> [!WARNING]
+> **Work in Progress (WIP)**
+> This project is under active development.
+> Features may change or be incomplete.
 -----------------------------------------------------------------------------------------------------------------------------------
 
 # ThreatSignalRelay
