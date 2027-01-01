@@ -118,7 +118,7 @@ def decision(cfg, result, ready, checks, case):
 
 def replay(cfg, case, service):
     frames = []
-    times = (30, 90, 120, 300) if case == "logins" else (30, 300, 330)
+    times = (30, 90, 120, 300) if case == "logins" else (30, 150, 300)
     with closing(ledger(":memory:")) as db:
         for elapsed in times:
             now = timestamp(elapsed)

@@ -247,6 +247,12 @@ def diagnose(cfg, now, directory=INPUT, get=None):
             add("warn", "No owned Zeek flows", "Handshakes arrived. Check WAN addresses at flow start, exclusions, capture location and the 30-minute window.", 2)
         else:
             add("pass", "Zeek WAN handshakes", quantity(checks["owned_flows"], "distinct qualifying connection") + " with matching WAN ownership.", 3)
+        if checks["bad_flow_time"]:
+            add("warn", "Zeek timestamp mismatch", "Use the Zeek start time (ts) within 1 ms or the completion time. "
+                "Intermediate timestamps are rejected.", 3)
+        if checks["handshakes"]:
+            add("info", "Zeek timestamps", f'{checks["start_stamped"]} start-stamped and {checks["end_stamped"]} '
+                "completion-stamped records passed the time check.", 3)
         if not alerts:
             add("info" if cfg.auth_host else "warn", "No Suricata alerts", "Check alert application and facility or wait for an alert. Dedicated decoy evidence is independent.", 1)
         elif not checks["approved_alerts"]:

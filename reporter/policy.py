@@ -247,7 +247,14 @@ def review(cfg, streams, now, since=0, checks=None):
     for seen, line in streams.get("flow", []):
         try:
             f = parse_flow(line, cfg, now)
-            require(f.end <= seen + 2 * SECOND and seen <= now)
+            # Collectors can timestamp conn.log with Zeek's ts or with log completion.
+            # Only tolerate sub-millisecond rounding around ts, never an arbitrary mid-flow time.
+            stamped_start = abs(seen - f.start) <= SECOND // 1000
+            require(seen <= now and f.end <= now)
+            if not stamped_start and (seen < f.start or f.end > seen + 2 * SECOND):
+                checks["bad_flow_time"] += 1
+                continue
+            checks["start_stamped" if stamped_start else "end_stamped"] += 1
             checks["handshakes"] += 1
             require(f.start >= cutoff and wan.allows(f.src, f.dst, f.start))
         except BAD_ROW:

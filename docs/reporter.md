@@ -65,7 +65,7 @@ choices, scan minimum, daily limit and disabled destinations. It substitutes
 fictional addresses and sensor labels. A comparison only changes the view.
 Close the panel to return to the original draft.
 
-Choose a scenario, then click any timestamp or use **Next step**.
+Choose a scenario to see the entire five-minute timeline and its outcome.
 Times are minutes and seconds after the first observation. These outcomes
 assume the built-in policy and the two-port minimum.
 
@@ -73,7 +73,7 @@ assume the built-in policy and the two-port minimum.
 | --- | --- |
 | Scan followed by failed logins | At 01:30 two failures have arrived. At 02:00 the third failure replaces the scan. At 05:00 the total remains one report. |
 | Repeated alerts on one port | Two alerts count as one port. Compare minimums of 1 and 2 at 05:00. |
-| Scan across two ports | A scan qualifies at 05:00. The next poll suppresses the duplicate. |
+| Scan across two ports | A scan qualifies at 05:00. |
 | Firewall blocks the first SYN | DShield receives a simulated packet. AbuseIPDB lacks a handshake. |
 | Alerts without a complete handshake | The alerts cannot qualify for AbuseIPDB. |
 | Unowned WAN destination | Both destinations reject evidence outside the WAN boundary. |
@@ -198,7 +198,10 @@ normalized actions alone lack the packet evidence required by this reporter.
 - AbuseIPDB needs a completed TCP handshake (`S+h+A` in Zeek history), zero
   missed bytes, an accepted connection state, a single matching tuple and
   plausible timing on the configured WAN node and interface. Connections can
-  arrive late. The review window is 30 minutes. No address translation is
+  arrive late. The collector can timestamp the row with the Zeek start
+  time (within 1 ms of `ts`) or at completion (up to two seconds early)
+  or later. The session must have ended by the poll. The review window
+  is 30 minutes. No address translation is
   inferred. An IDS alert alone is insufficient.
 - Scan alerts require **two distinct destination ports** by default. Each
   port needs its own matching WAN handshake. Ten alerts on port 22 count as
@@ -277,7 +280,13 @@ owner-only files and `reporter.sqlite`. Protect it like the original logs.
 Secrets are stored in plaintext on this private volume. Use encrypted storage,
 restrict host access and never share it. The ledger records attempts before
 HTTP requests. It retains source addresses for AbuseIPDB and unsent DShield
-packets. Attempted packet bodies are cleared. Records age out on healthy
+packets. Attempted packet bodies are cleared before transmission. Only a
+direct DShield rejection with HTTP 401, 403 or 429 restores a batch to the
+queue. Check credentials on 401 or 403. Retries respect the batch interval
+and `Retry-After` in seconds or HTTP date format. Missing or invalid values
+default to one hour. Requeued packets expire 24 hours after the observation.
+Timeouts, ambiguous responses, interrupted sends and server errors never
+trigger automatic replays. The AbuseIPDB policy is unchanged. Records age out on healthy
 polls after 24 hours. Secure backups and SQLite journals separately.
 Only the aggregate [reporter status](grafana.md#reporter-status) goes to stdout.
 

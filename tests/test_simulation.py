@@ -28,11 +28,11 @@ class Examples(unittest.TestCase):
         self.assertEqual(set(first["variants"]), {1, 2})
         for minimum, cases in first["variants"].items():
             self.assertEqual(len(cases), 6)
-            self.assertEqual([x["reports"] for x in cases["single"]], [0, int(minimum == 1), int(minimum == 1)])
+            self.assertEqual([x["reports"] for x in cases["single"]], [0, 0, int(minimum == 1)])
             self.assertEqual([x["ports"] for x in cases["single"]], [1, 1, 1])
-            self.assertEqual([x["reports"] for x in cases["scan"]], [0, 1, 1])
-            self.assertEqual(cases["scan"][1]["abuse"]["categories"], [14])
-            self.assertEqual(cases["scan"][2]["abuse"]["title"], "Duplicate suppressed")
+            self.assertEqual([x["reports"] for x in cases["scan"]], [0, 0, 1])
+            self.assertEqual(cases["scan"][-1]["abuse"]["categories"], [14])
+            self.assertTrue(all(frames[-1]["elapsed"] == 300 for frames in cases.values()))
             self.assertEqual([x["packets"] for x in cases["block"]], [1, 1, 1])
             self.assertEqual(cases["block"][-1]["reports"], 0)
             for name in ("incomplete", "ownership"):
@@ -68,6 +68,6 @@ class Examples(unittest.TestCase):
         result = simulate(cfg)
         self.assertEqual(result["ports"], 1)
         self.assertFalse(result["dynamic"])
-        self.assertEqual(result["variants"][1]["single"][1]["reports"], 1)
+        self.assertEqual(result["variants"][1]["single"][-1]["reports"], 1)
         for value in ("private", "3000::", "authheader", "capture_node", "api_key", "id.orig_h", "mock-only"):
             self.assertNotIn(value, json.dumps(result))

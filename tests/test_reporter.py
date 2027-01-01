@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic evidence only. Tests have no live service credentials or real HTTP transport."""
 from dataclasses import asdict, replace
+from email.utils import formatdate
 import io
 import json
 from pathlib import Path
@@ -120,6 +121,15 @@ class Rules(unittest.TestCase):
         self.assertFalse(evidence(when=T + 299 * SECOND).candidates)
         self.assertEqual(evidence(when=T + 300 * SECOND).candidates[0].rank, 1)
         self.assertFalse(evidence(when=T + WINDOW + SECOND).candidates)
+
+    def test_zeek_start_end_and_collector_timestamps(self):
+        end, body = flow(duration=45)
+        for stamp in (T, T + 500_000, end, end + SECOND):
+            self.assertEqual(len(evidence(flow=[(stamp, body)]).candidates), 1)
+        for stamp in (T - SECOND, T + 6 * SECOND, end - 3 * SECOND, T + 400 * SECOND):
+            self.assertFalse(evidence(flow=[(stamp, body)]).candidates)
+        self.assertFalse(evidence(flow=[(T, flow(duration=340)[1])]).candidates)
+        self.assertFalse(evidence(flow=[(T, flow(history="S")[1])]).candidates)
 
     def test_default_counts_distinct_verified_ports_per_source_and_target(self):
         self.assertEqual(BASE.scan_ports, 2)
@@ -281,9 +291,41 @@ class Dispatch(unittest.TestCase):
             raise HTTPError(DSHIELD, 429, "", {"Retry-After": "2400"}, io.BytesIO())
         process(self.db, LIVE, evidence(), self.now, KEYS, fake)
         result = totals(self.db, self.now)
-        self.assertEqual((result["uncertain"], result["failed"]), (1, 1))
+        self.assertEqual((result["uncertain"], result["failed"], result["queued"]), (1, 0, 1))
         self.assertEqual(dict(self.db.execute("SELECT * FROM pause"))["dshield"], self.now + 2400 * SECOND)
         self.assertFalse(eligible(self.db, replace(evidence().candidates[0], rank=3), self.now + ESCALATE))
+
+    def test_only_explicit_dshield_refusals_are_requeued(self):
+        cfg = replace(LIVE, abuseipdb="off")
+        for code in (401, 403, 429, 400, 500, None):
+            with self.subTest(code=code):
+                db = ledger(":memory:")
+                self.addCleanup(db.close)
+                def refuse(*_):
+                    if code is None:
+                        raise TimeoutError
+                    retry = formatdate(self.now // SECOND + 2600, usegmt=True)
+                    raise HTTPError(DSHIELD, code, "", {"Retry-After": retry}, io.BytesIO())
+                process(db, cfg, evidence(cfg), self.now, KEYS, refuse)
+                state, body = db.execute("SELECT state,body FROM packets").fetchone()
+                again = code in (401, 403, 429)
+                self.assertEqual(state, "queued" if again else "failed" if code == 400 else "uncertain")
+                self.assertEqual(body is not None, again)
+                empty = review(cfg, {}, self.now)
+                process(db, cfg, empty, self.now + 2599 * SECOND, KEYS, lambda *_: self.fail())
+                self.assertEqual(totals(db, self.now)["queued"], int(again))
+                process(db, cfg, empty, self.now + 2600 * SECOND, KEYS, confirmed)
+                self.assertEqual(totals(db, self.now)["transported"], int(again))
+                self.assertIsNone(db.execute("SELECT body FROM packets").fetchone()[0])
+
+    def test_retry_expires_and_rejection_does_not_change_abuseipdb_policy(self):
+        def refuse(req, _limit):
+            raise HTTPError(req.full_url, 429, "", {"Retry-After": "90000"}, io.BytesIO())
+        process(self.db, LIVE, evidence(), self.now, KEYS, refuse)
+        self.assertEqual(totals(self.db, self.now)["failed"], 1)
+        self.assertEqual(totals(self.db, self.now)["queued"], 1)
+        process(self.db, LIVE, review(LIVE, {}, self.now + DAY), self.now + DAY, KEYS, confirmed)
+        self.assertEqual(sum(totals(self.db, self.now + DAY).values()), 0)
 
     def test_daily_cap_and_sans_batch(self):
         cfg = replace(LIVE, daily_limit=1)

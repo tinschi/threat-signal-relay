@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.06** is a self-hosted reporter for **AbuseIPDB** and
+**ThreatSignalRelay (TSR) 0.07** is a self-hosted reporter for **AbuseIPDB** and
 **SANS DShield**. Review evidence, see why a submission is held and enable
 each destination separately. Both start in **preview**. No API keys are needed
 to get started. Grafana and GeoLite2 are optional.

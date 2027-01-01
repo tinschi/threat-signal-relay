@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Only aggregate simulation results reach the page. Stepping through them sends no requests.
+// Only aggregate simulation results reach the page. Comparisons send no requests.
 'use strict';
 window.tsrTest = (() => {
   const panel = document.createElement('dialog');
@@ -27,7 +27,7 @@ window.tsrTest = (() => {
       </div>
     </div>
     <p id="test-settings"></p>
-    <div class="sim-track" id="test-track" role="group" aria-label="Choose a time after the first event"></div>
+    <div class="sim-track" id="test-track" role="list" aria-label="First five minutes"></div>
     <div aria-live="polite" aria-atomic="true">
       <div id="test-evidence"></div>
       <div class="sim-cards">
@@ -37,8 +37,7 @@ window.tsrTest = (() => {
       <p id="test-total"></p>
     </div>
     <div class="sim-foot"><span>No submissions · No settings saved</span>
-      <div><button id="test-prev" type="button">← Back</button>
-      <button id="test-next" type="button">Next step →</button></div>
+      <button id="test-done" type="button">Done</button>
     </div>`;
   document.body.append(panel);
   const el = key => panel.querySelector('#test-' + key);
@@ -48,7 +47,7 @@ window.tsrTest = (() => {
     return out;
   };
   const time = seconds => [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
-  let sample, minimum, index;
+  let sample, minimum;
   const frames = () => sample.variants[minimum][el('case').value];
 
   function decision(id, item) {
@@ -62,13 +61,19 @@ window.tsrTest = (() => {
     }
   }
 
-  function show(frameIndex) {
-    index = frameIndex;
+  function show() {
     const steps = frames();
-    const frame = steps[index];
-    Array.from(el('track').children).forEach((button, i) => button.setAttribute('aria-pressed', i === index));
-    el('prev').disabled = index === 0;
-    el('next').textContent = index === steps.length - 1 ? 'Replay ↻' : 'Next step →';
+    const frame = steps.at(-1);
+    el('track').replaceChildren();
+    for (const step of steps) {
+      const event = step.abuse.state === 'ready' ? step.abuse.title :
+        step.dshield.state === 'ready' ? 'Blocked packet' :
+        step.logins === 2 ? 'Two failures' : step.packets ? step.dshield.title : step.abuse.title;
+      const item = node('span', event);
+      item.setAttribute('role', 'listitem');
+      item.prepend(node('b', time(step.elapsed)));
+      el('track').append(item);
+    }
     el('evidence').replaceChildren();
     for (const [label, value] of [['WAN handshakes', frame.handshakes], ['Scan ports', frame.ports],
       ['Matched failures', frame.logins], ['Eligible blocks', frame.blocks]]) {
@@ -76,27 +81,12 @@ window.tsrTest = (() => {
       field.prepend(node('b', value));
       el('evidence').append(field);
     }
-    decision('abuse', frame.abuse);
-    decision('sans', frame.dshield);
+    decision('abuse', (steps.find(s => s.abuse.state === 'ready') || frame).abuse);
+    decision('sans', (steps.find(s => s.dshield.state === 'ready') || frame).dshield);
     el('total').textContent = 'Simulated totals at ' + time(frame.elapsed) + '  ·  AbuseIPDB reports ' +
       frame.reports + '  ·  DShield packets ' + frame.packets;
   }
 
-  function selectCase() {
-    const name = el('case').value;
-    const isLogin = name === 'logins';
-    const labels = isLogin ? ['Scan alerts', 'Two failures', 'Third failure', 'Five minutes'] :
-      ['First check', 'Five minutes', 'Next poll'];
-    el('track').replaceChildren();
-    frames().forEach((frame, i) => {
-      const button = node('button', labels[i]);
-      button.type = 'button';
-      button.prepend(node('b', time(frame.elapsed)));
-      button.onclick = () => show(i);
-      el('track').append(button);
-    });
-    show(isLogin ? 2 : name === 'block' ? 0 : 1);
-  }
 
   function chooseMinimum(value) {
     minimum = value;
@@ -105,7 +95,7 @@ window.tsrTest = (() => {
       (sample.zeek ? '  ·  Zeek on' : '  ·  Zeek off') +
       (sample.cowrie ? '  ·  Cowrie ' + (sample.service === 22 ? 'SSH' : 'Telnet') : '  ·  Cowrie off, login events ignored') +
       (value === sample.ports ? '' : '  ·  Temporary comparison only');
-    show(index);
+    show();
   }
 
   function open(data, draft) {
@@ -114,7 +104,7 @@ window.tsrTest = (() => {
     el('profile').textContent = draft ? 'SETUP DRAFT  /  SYNTHETIC EVENTS' : 'EXAMPLE POLICY  /  SYNTHETIC EVENTS';
     el('intro').textContent = draft ?
       'Try your evidence rules on fictional sensors and addresses. Use Run checks for real data, labels and WAN ownership.' :
-      'Step through a fictional incident. To try your own rules, choose Test these settings in the setup wizard.';
+      'Five minutes of simulated events. To try your own rules, choose Test these settings in the setup wizard.';
     el('ports').replaceChildren();
     for (const key of Object.keys(sample.variants)) {
       const label = Number(key) === minimum ? (draft ? ' · Yours' : ' · Default') : '';
@@ -125,15 +115,13 @@ window.tsrTest = (() => {
       el('ports').append(button);
     }
     el('case').value = 'logins';
-    selectCase();
     chooseMinimum(minimum);
     panel.showModal();
     panel.scrollTop = 0;
     el('case').focus({ preventScroll: true });
   }
-  el('case').onchange = selectCase;
-  el('prev').onclick = () => show(Math.max(0, index - 1));
-  el('next').onclick = () => show((index + 1) % frames().length);
+  el('case').onchange = show;
+  el('done').onclick = () => panel.close();
   el('close').onclick = () => panel.close();
   panel.onclose = () => { sample = null; };
   return { open, close() { if (panel.open) panel.close(); } };

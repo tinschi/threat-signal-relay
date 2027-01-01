@@ -37,9 +37,9 @@ def example():
     return json.dumps(simulate()).encode()
 
 
-def evaluate(db, cfg, now, since, streams, keys, send=request):
+def evaluate(db, cfg, now, since, streams, keys, send=request, *, clock=None):
     result = review(cfg, streams, now, since)
-    abuse, packets = process(db, cfg, result, now, keys, send)
+    abuse, packets = process(db, cfg, result, now, keys, send, clock=clock)
     return dict(state="running", abuseipdb=cfg.abuseipdb, dshield=cfg.dshield, source=cfg.source,
                 wan_ready=result.fresh, dynamic=not cfg.wan_addresses, zeek=bool(cfg.zeek_host), scan_ports=cfg.scan_ports,
                 auth_enabled=bool(cfg.auth_host), auth_ready=result.auth_ready,
@@ -111,7 +111,7 @@ def poll():
                     return request(req, limit)
 
                 reason = "Cannot evaluate this poll. Check for conflicting sensor IDs and ledger errors."
-                snapshot = evaluate(db, cfg, now, since, streams, keys, checked_send)
+                snapshot = evaluate(db, cfg, now, since, streams, keys, checked_send, clock=time.time_ns)
             else:
                 previous = None
             reason = "Cannot read the ledger. Check the state volume and available space."

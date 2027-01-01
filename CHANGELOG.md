@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.07 — 2027-01-01
+
+- Show a fixed five-minute test timeline with the final decision for each destination.
+- Recognize Zeek records stamped at connection start or completion and identify implausible timestamps in setup.
+- Requeue direct DShield 401, 403 and 429 rejections with backoff. Never replay an uncertain transmission.
+
 ## 0.06 — 2027-01-01
 
 ### Added

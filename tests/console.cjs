@@ -91,14 +91,9 @@ async function exerciseExamples(page, host) {
   assert.match(await text('#test-abuse'), /Categories 18, 22/);
   assert.match(await text('#test-total'), /reports 1/);
   if (process.env.TSR_CAPTURE) await page.screenshot({path:path.join(process.env.TSR_CAPTURE, 'test-logins.png')});
-  await page.click('#test-prev');
-  assert.match(await text('#test-abuse'), /Waiting for stronger/);
-  assert.deepEqual(await page.locator('#test-evidence b').allTextContents(), ['2','2','2','0']);
-  await page.click('#test-next');
-  await page.click('#test-next');
-  assert.match(await text('#test-abuse'), /Duplicate suppressed/);
-  await page.click('#test-next');
-  assert.match(await text('#test-total'), /00:30.*reports 0/);
+  assert.equal(await page.locator('#test-track button').count(), 0);
+  assert.match(await text('#test-track'), /Duplicate suppressed/);
+  assert.match(await text('#test-total'), /05:00.*reports 1/);
   await page.selectOption('#test-case', 'single');
   assert.match(await text('#test-abuse'), /Below scan threshold/);
   await page.click('#test-ports button[value="1"]');

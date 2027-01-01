@@ -2,6 +2,7 @@
 """Separate, opt-in transports and a persist-before-send ledger."""
 import base64
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import hmac
 import ipaddress
@@ -54,7 +55,7 @@ def dshield_request(packets, credentials):
     signature = base64.b64encode(digest).decode()
     auth = f"ISC-HMAC-SHA256 Credentials={signature} Userid={user} Nonce={nonce}"
     body = json.dumps(dict(type="firewall", logs=packets, authheader=auth), separators=(",", ":")).encode()
-    return Request(DSHIELD, data=body, headers={"Content-Type": "application/json", "User-Agent": "ThreatSignalRelay/0.06",
+    return Request(DSHIELD, data=body, headers={"Content-Type": "application/json", "User-Agent": "ThreatSignalRelay/0.07",
                                                 "X-ISC-Authorization": auth, "X-ISC-LogType": "firewall"})
 
 
@@ -108,7 +109,21 @@ def paused(db, name, now):
     return bool(row and row[0] > now)
 
 
-def transmit(req, send, source=None):
+def retry_delay(value, now):
+    """Honor both Retry-After formats. Data expires before a delay longer than a day."""
+    try:
+        text = value.strip()
+        if text.isascii() and text.isdecimal():
+            return min(int(text), 86400) * SECOND if len(text) <= 10 else DAY
+        when = parsedate_to_datetime(text)
+        if when.tzinfo is not None:
+            return min(DAY, max(0, int(when.timestamp()) * SECOND - now))
+    except (AttributeError, ValueError, TypeError, OverflowError, OSError):
+        pass
+    return 3600 * SECOND
+
+
+def transmit(req, send, now, source=None):
     """The SANS response confirms HTTP transport only. Never log response bodies."""
     try:
         body = send(req, 65536)
@@ -118,17 +133,20 @@ def transmit(req, send, source=None):
         require(ip(data["ipAddress"]) == ip(source))
         return "confirmed", 0
     except HTTPError as exc:
-        delay = 300
+        delay = 300 * SECOND
+        state = "failed" if 400 <= exc.code < 500 else "uncertain"
         if exc.code in (401, 403, 429):
             value = (exc.headers or {}).get("Retry-After", "")
-            delay = min(86400, max(930, int(value))) if value.isdecimal() and len(value) <= 8 else 3600
+            delay = max(930 * SECOND, retry_delay(value, now))
+            if source is None and req.full_url == DSHIELD and exc.url == DSHIELD:
+                state = "retry"
         exc.close()
-        return ("failed" if 400 <= exc.code < 500 else "uncertain"), delay * SECOND
+        return state, delay
     except Exception:
         return "uncertain", 300 * SECOND
 
 
-def process(db, cfg, review, now, secrets, send):
+def process(db, cfg, review, now, secrets, send, *, clock=None):
     """Only trusted, freshly reviewed data reaches this boundary. Preview never queues."""
     reasons = review.reasons
     with db:
@@ -152,7 +170,7 @@ def process(db, cfg, review, now, secrets, send):
             req = abuse_request(c, secrets["abuseipdb"])
             with db:
                 db.execute("INSERT INTO attempts VALUES (?, ?, ?, 'pending')", (c.src, now, c.rank))
-            state, delay = transmit(req, send, c.src)
+            state, delay = transmit(req, send, now, c.src)
             with db:
                 db.execute("UPDATE attempts SET state=? WHERE ip=? AND at=?", (state, c.src, now))
                 if delay:
@@ -188,10 +206,17 @@ def process(db, cfg, review, now, secrets, send):
                                [(now, key) for key, in ids])
                 hold(db, "dshield", now + WINDOW)
         if data:
-            state, delay = transmit(req, send)
+            state, delay = transmit(req, send, now)
+            received = max(now, clock()) if clock else now
             with db:
-                db.executemany("UPDATE packets SET state=? WHERE id=?", [(state, key) for key, in ids])
-                hold(db, "dshield", now + max(WINDOW, delay))
+                if state == "retry":
+                    # Keep pending rows body-free until the provider has definitively refused the batch.
+                    db.executemany("UPDATE packets SET state='queued', body=?, attempted=NULL WHERE id=? AND state='pending'",
+                                   [(json.dumps(packet), key) for packet, (key,) in zip(data, ids, strict=True)])
+                    reasons["DShield rejected batch, retry queued"] += len(ids)
+                else:
+                    db.executemany("UPDATE packets SET state=? WHERE id=?", [(state, key) for key, in ids])
+                hold(db, "dshield", received + max(WINDOW, delay))
     return ready, d_ready
 
 

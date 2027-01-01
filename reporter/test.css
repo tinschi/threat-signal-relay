@@ -24,7 +24,7 @@ body:has(#test-mode[open]){overflow:hidden}
 #test-mode button[aria-pressed=true]{color:var(--mint);border-color:#46b79f;background:#10302f}
 #test-settings,#test-total,.sim-foot{font-size:12px;color:#a6bad2}
 .sim-track{display:flex;gap:8px;margin:20px 0 15px}
-#test-track button{flex:1;text-align:left;background:#131f2f;color:#b8c5d8;border-color:#26394e;font-size:12px;font-weight:500;min-width:0}
+#test-track span{flex:1;background:#131f2f;color:#b8c5d8;font-size:12px;padding:9px 12px;border-left:2px solid #405876;min-width:0}#test-track span:last-child{border-color:var(--mint);color:var(--mint)}
 #test-track b{display:block;font-size:16px;letter-spacing:.3px;font-variant-numeric:tabular-nums;margin-bottom:2px}
 #test-evidence{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:10px 2px 19px;font-size:12px;color:var(--muted)}
 #test-evidence b{display:inline-block;font-size:19px;font-weight:550;color:#e3ecff;margin-right:8px;vertical-align:middle}
@@ -38,14 +38,14 @@ body:has(#test-mode[open]){overflow:hidden}
 #test-total{margin-top:14px;font-variant-numeric:tabular-nums}
 .sim-foot{margin-top:20px;border-top:1px solid var(--line);padding-top:17px}
 #test-mode button:disabled{opacity:.5;cursor:default}
-#test-mode #test-next{color:#082019;background:var(--mint);border-color:transparent;min-width:118px}
-#test-mode #test-next:hover{background:#88f5dc}
+#test-mode #test-done{color:#082019;background:var(--mint);border-color:transparent;min-width:118px}
+#test-mode #test-done:hover{background:#88f5dc}
 @media(max-width:750px){
   #test-mode{padding:18px}
   .sim-controls,.sim-cards{grid-template-columns:1fr;gap:12px}
   .sim-track{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-  #test-track button{padding:8px 11px}
-  .sim-track button:first-child:nth-last-child(3){grid-column:span 2}
+  #test-track span{padding:8px 11px}
+  .sim-track span:last-child:nth-child(3){grid-column:span 2}
   #test-evidence{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
   .sim-foot{flex-direction:column;align-items:flex-start}
   .sim-heading h2{font-size:21px}
