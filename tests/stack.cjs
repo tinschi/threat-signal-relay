@@ -49,7 +49,8 @@ async function run() {
     network = true;
     const end = Date.now();
     const rows = demo(end);
-    const model = reports.snapshot(reports.summarize(rows), { demo: true, palette: 'lcars' });
+    const sections = [...reports.sections, 'map'];
+    const model = reports.snapshot(reports.summarize(rows), { demo: true, palette: 'lcars', include: sections });
     model.uid = 'tsr-test';
     const dashboard = file('tsr.json', JSON.stringify(model));
     const provisioning = file('test.yaml', [
@@ -72,7 +73,9 @@ async function run() {
       'grafana/alloy:v1.13.1', 'run', '--disable-reporting', '--storage.path=/tmp/alloy', '/etc/tsr/test.alloy');
 
     browser = await chromium.launch({ executablePath: process.env.TSR_CHROME || undefined });
-    const page = await browser.newPage({ viewport: { width: 1460, height: 1450 } });
+    const page = await browser.newPage({ viewport: { width: 1460, height: 1850 } });
+    let boundaries = false;
+    page.on('response', r => { if (r.url().endsWith('/maps/countries.geojson') && r.ok()) boundaries = true; });
     await page.route('**/*', route => {
       if (new URL(route.request().url()).origin === grafana) return route.continue();
       return route.abort();
@@ -80,7 +83,11 @@ async function run() {
     await page.goto(grafana + '/d/tsr-test/tsr-test?theme=dark');
     await page.getByText(/^2,?037$/).first().waitFor({ timeout: 45000 });
     await page.getByText(/pfSense/).first().waitFor({ timeout: 20000 });
-    console.log('Grafana rendered the LCARS dashboard, total count and firewall table.');
+    await page.locator('.ol-viewport canvas').first().waitFor({ timeout: 20000 });
+    await page.getByText('United States', { exact: true }).first().waitFor({ timeout: 20000 });
+    await page.waitForLoadState('domcontentloaded');
+    assert.ok(boundaries, 'Grafana did not load its own country boundaries.');
+    console.log('Grafana rendered the LCARS dashboard, Geomap, country ranking and firewall table.');
 
     async function query(target) {
       const expr = target.expr.replaceAll('$__range', '1h').replaceAll('$__auto', '5m');
@@ -91,7 +98,7 @@ async function run() {
       if (!response.ok) throw new Error('Loki query failed: ' + (await response.text()).slice(0, 200));
       return (await response.json()).data.result;
     }
-    const panels = reports.lokiDashboard().panels;
+    const panels = reports.lokiDashboard(sections).panels;
     for (let i = 0; i < 30; i++) {
       if (Number((await query(panels[0].targets[0]))[0]?.value[1]) === records.length) break;
       await delay(1000);
@@ -99,6 +106,9 @@ async function run() {
     for (const [i, panel] of panels.entries()) {
       const result = await query(panel.targets[0]);
       assert.ok(result.length > 0, 'No data returned for ' + panel.title);
+      if (panel.type === 'geomap') {
+        assert.equal(result.reduce((n, r) => n + Number(r.value[1]), 0), rows.slice(0, 20).filter(e => e.geo?.cell).length);
+      }
       if (!i) assert.equal(Number(result[0].value[1]), records.length);
     }
     console.log('Alloy ingested synthetic events. All ' + panels.length + ' LogQL queries passed.');

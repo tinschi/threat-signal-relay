@@ -175,6 +175,34 @@ dialog p { font-size: 13px; margin: 10px 0 17px }
 textarea { min-height: 112px; resize: vertical; font: 12px/1.5 var(--mono); padding: 10px; display: block }
 #import-result { margin-top: 10px; font-size: 13px }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#map-box { margin: 15px 20px 0; border-radius: 9px; overflow: hidden; border: 1px solid var(--line); position: relative }
+#map-view { user-select: none }
+#map-view:focus-visible { outline-offset: -3px }
+#map-view svg { display: block; width: 100%; height: auto }
+#map-view.zoomed { cursor: grab; touch-action: none }
+#map-view.zoomed:active { cursor: grabbing }
+#map-view circle { cursor: help; transition: opacity .12s }
+#map-view circle.dim { opacity: .09 }
+#map-view circle:hover { stroke: #fff; fill-opacity: 1; opacity: 1 }
+#map-controls { display: grid; position: absolute; top: 9px; left: 9px; gap: 3px }
+#map-controls button { padding: 0; width: 29px; min-height: 29px; border-radius: 6px; font-size: 17px }
+#map-controls svg { width: 15px }
+#map-caption { color: var(--muted); font-size: 12px; padding: 12px 21px 15px; display: flex; justify-content: space-between; gap: 5px 12px; flex-wrap: wrap }
+#map-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #101923e8; text-align: center; padding: 8px 14px; border-radius: 8px }
+#country-card { display: flex; flex-direction: column }
+#countries { display: flex; flex: 1; flex-direction: column; margin: 12px 13px 15px }
+#countries button { flex: 1; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(32px, 1fr) 46px; gap: 12px; padding: 0 8px; border: none; text-align: left; min-height: 27px; font-weight: 400 }
+#countries button[aria-pressed=true] { color: #ffc787; background: #302723 }
+#countries button:disabled { opacity: 1 }
+#countries button span { overflow: hidden; text-overflow: ellipsis }
+#countries .rail i { background: #ff9f43 }
+#countries b { text-align: right; font-weight: 550; font-variant-numeric: tabular-nums }
+#countries small { padding: 11px 8px 0; font-size: 12px }
+#geo-settings { margin-top: 18px }
+#geo-settings .tools { flex-wrap: wrap; gap: 16px }
+#geo-settings summary { cursor: pointer; color: var(--green); font-size: 13px }
+#geo-settings code { color: var(--text); overflow-wrap: anywhere }
+#geo-settings #city-state, .pad #export-geo { font-size: 12px; margin-bottom: 10px }
 @media (max-width: 1140px) {
   .wrap { width: 94% }
   .local { display: none }
@@ -185,6 +213,9 @@ textarea { min-height: 112px; resize: vertical; font: 12px/1.5 var(--mono); padd
   .port { gap: 9px }
 }
 @media (max-width: 940px) {
+  #geo-panels { grid-template-columns: minmax(0,1fr) }
+  #countries { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 12px }
+  #countries small { grid-column: 1 / -1 }
   .bar { flex-wrap: wrap; height: auto; padding-top: 14px; row-gap: 4px }
   nav { order: 3; width: 100%; height: 48px; gap: 28px }
   .local { display: inline-flex }
@@ -199,6 +230,13 @@ textarea { min-height: 112px; resize: vertical; font: 12px/1.5 var(--mono); padd
   #ports { padding-inline: 16px }
 }
 @media (max-width: 760px) {
+  #countries { display: flex }
+  #countries button { min-height: 32px }
+  #map-box { margin-inline: 8px }
+  #map-caption { padding-inline: 13px }
+  #map-controls { top: 4px; left: 4px }
+  #map-controls button { width: 25px; min-height: 25px; font-size: 14px }
+  #map-empty { font-size: 12px }
   .wrap { width: calc(100% - 32px) }
   .metrics { grid-template-columns: 1fr 1fr }
   .metric .spark { width: 41% }

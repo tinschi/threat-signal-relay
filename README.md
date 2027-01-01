@@ -2,7 +2,7 @@
 
 *Observe. Correlate. Report.*
 
-**ThreatSignalRelay (TSR) 0.01** is an offline firewall log viewer and report builder.
+**ThreatSignalRelay (TSR) 0.02** is an offline firewall log viewer and report builder.
 Compare activity across firewall types, inspect individual decisions and export
 aggregate reports for Grafana. No account, installation or internet connection
 is required for the browser app.
@@ -29,6 +29,13 @@ The first successful local import replaces the demo. Later imports append to
 the same session, so you can compare different firewalls. Invalid imports leave
 existing events intact. Open the data badge at the top right to clear the
 session or reload the demo. Editing a profile never changes existing records.
+
+## Optional source map
+
+The demo has fictional locations. For your own logs, choose **Settings → GeoLite2 City**
+and select an extracted City database. The map counts blocked observations by coarse
+source region. It cannot determine reputation, intent or eligibility for a report.
+The [map guide](docs/geoip.md) covers the optional download, file selection and exports.
 
 ## Supported inputs
 
@@ -60,7 +67,7 @@ to the optional CLI.
 
 ## Privacy and evidence
 
-**No active abuse reporting is implemented in 0.01.** A firewall decision alone
+**No active abuse reporting is implemented in 0.02.** A firewall decision alone
 cannot identify a verified attack. TSR does not treat an interface name as WAN
 proof. It makes no reputation lookups and never sends logs to AbuseIPDB or DShield.
 Honeypot ingestion is outside this version.
@@ -70,7 +77,7 @@ Masking is a display option. Saved profiles use browser local storage where
 available. Choose neutral profile names. Clear the session after use and
 remove saved profiles through browser site settings if needed.
 Downloads persist wherever you save them. Static reports include counts,
-ports and UTC times, which can still disclose activity patterns. Review them
+ports, UTC times and optionally coarse source locations, which can still disclose activity patterns. Review them
 before sharing. The optional JSONL stream includes one record per observation
 and requires its own access controls and retention policy.
 
@@ -94,7 +101,8 @@ code before using an output file. Use `--offset=-05:00` for a negative offset.
 ## Development
 
 ```sh
-node --test tests/core.test.js
+node --test tests/core.test.js tests/geo.test.js
+python -m unittest discover -s tests -p 'test_*.py'
 node tests/check-project.cjs
 node bin/build.js
 ```
@@ -123,4 +131,5 @@ and **Codex 6.3 Astra**.
 
 The project's original source code is licensed under the
 [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
-Third-party tools retain their respective licenses.
+The bundled boundaries come from [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) (public domain).
+No third-party location database is included. Third-party tools retain their respective licenses.

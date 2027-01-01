@@ -22,7 +22,7 @@ page = page.replace(/<script defer src="(src\/[a-z]+\.js)"><\/script>/g, (_, fil
   scripts.push('<script>' + script + '</script>');
   return '';
 });
-if (scripts.length !== 4) throw new Error('Unexpected script count.');
+if (scripts.length !== 7) throw new Error('Unexpected script count.');
 page = page.replace("script-src 'self'", () => 'script-src ' + hashes.join(' '))
   .replace('</body>', () => scripts.join('\n') + '\n</body>');
 if (/(src|href)="src\//.test(page)) throw new Error('Unresolved local asset.');

@@ -17,8 +17,9 @@ theme and other dashboards untouched.
 
 The exported file is a classic dashboard with embedded
 [Grafana snapshot data frames](https://github.com/grafana/grafana/blob/v13.0.1/public/app/features/dashboard-scene/serialization/transformSceneToSaveModel.ts).
-It contains up to ten panels, including a scope note, five totals, activity over
-time and three tables. It needs no external data source. It never publishes
+It contains up to twelve panels, including a scope note, five totals, activity over
+time, three tables and an optional [source map and country ranking](geoip.md).
+It needs no external data source. It never publishes
 to a snapshot service. To update the numbers, generate a fresh file.
 
 For a simple handout, choose **Printable report** instead. Open the downloaded

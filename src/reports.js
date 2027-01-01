@@ -2,11 +2,15 @@
 'use strict';
 (function () {
   const { TYPES, ACTIONS, VERSION } = typeof module !== 'undefined' ? require('./core.js') : globalThis.TSRCore;
+  const geo = typeof module !== 'undefined' ? require('./geo.js') : globalThis.TSRGeo;
+  const world = typeof module !== 'undefined' ? require('./world.js') : globalThis.TSRWorld;
+  const maxCells = 300;
+  const attribution = 'Geolocation data by MaxMind · https://www.maxmind.com';
   const palettes = {
     standard: { Records: '#8caaff', Blocked: '#ff936f', Allowed: '#2ecfb6', Observed: '#88a7ff',
-      'Unique sources': '#bb9aff', breakdowns: ['#8caaff', '#2ecfb6', '#bb9aff'] },
+      'Unique sources': '#bb9aff', map: '#ff9f43', breakdowns: ['#8caaff', '#2ecfb6', '#bb9aff'] },
     lcars: { Records: '#ffb346', Blocked: '#ff7766', Allowed: '#9999ff', Observed: '#cc99cc',
-      'Unique sources': '#ffcc99', breakdowns: ['#cc99cc', '#ffb346', '#9999ff'] }
+      'Unique sources': '#ffcc99', map: '#ffb346', breakdowns: ['#cc99cc', '#ffb346', '#9999ff'] }
   };
   const colors = palettes.standard;
   const sections = ['timeline', 'firewalls', 'ports', 'protocols'];
@@ -21,6 +25,8 @@
     const addresses = new Set();
     const counts = { Blocked: 0, Allowed: 0, Observed: 0 };
     const types = new Map(), protocols = new Map(), ports = new Map();
+    const cells = new Map(), countries = new Map(), labels = new Map();
+    let located = 0, identified = 0;
     const inc = (map, key) => map.set(key, (map.get(key) || 0) + 1);
     let first = Infinity, last = -Infinity, inferred = 0, missing = 0;
     for (const e of events) {
@@ -28,6 +34,16 @@
       last = Math.max(e.time, last);
       addresses.add(e.src);
       counts[e.action]++;
+      if (e.action === 'Blocked' && e.geo) {
+        const { cell, country } = e.geo;
+        if (geo.validCountry(country)) { inc(countries, country); identified++; }
+        if (geo.validCell(cell)) {
+          inc(cells, cell);
+          located++;
+          if (!labels.has(cell)) labels.set(cell, new Set());
+          if (geo.validCountry(country)) labels.get(cell).add(country);
+        }
+      }
       inc(types, TYPES[e.type]);
       inc(protocols, e.protocol);
       if (e.dport !== null) inc(ports, e.dport);
@@ -47,7 +63,9 @@
       bucket[e.action]++;
       bucket.total++;
     }
-    return { total: events.length, sources: addresses.size, counts, first, last, step, bins, missing, inferred,
+    const map = { located, identified, totalCells: cells.size, countries: ranked(countries).slice(0, 10),
+      cells: ranked(cells).slice(0, maxCells).map(([cell, count]) => ({ cell, count, codes: [...labels.get(cell)].sort() })) };
+    return { total: events.length, sources: addresses.size, counts, first, last, step, bins, missing, inferred, map,
       firewalls: ranked(types), protocols: ranked(protocols), ports: ranked(ports).slice(0, 10) };
   }
 
@@ -74,7 +92,7 @@
       }
       if (p.type === 'table' || p.type === 'bargauge') {
         const index = p.title.startsWith('Firewall') ? 0 : p.title.startsWith('Destination') ? 1 : 2;
-        const color = fixed(theme.breakdowns[index]);
+        const color = fixed(p.title.startsWith('Top countries') ? theme.map : theme.breakdowns[index]);
         if (p.type === 'bargauge') defaults.color = color;
         else overrides.push(byName('Records', [{ id: 'color', value: color },
           { id: 'custom.cellOptions', value: { type: 'color-text' } }]));
@@ -112,9 +130,35 @@
       'Static counts of log records. No addresses, raw text or automatic abuse submissions.';
   }
 
+  function coverage(s) {
+    const { located, totalCells } = s.map;
+    return located.toLocaleString('en-US') + ' of ' + s.counts.Blocked.toLocaleString('en-US') + ' blocked events located' +
+      (totalCells > maxCells ? ' · top ' + maxCells + ' of ' + totalCells.toLocaleString('en-US') + ' cells shown' : '');
+  }
+
+  function mapPanels(board, y, palette, live) {
+    if (!Object.hasOwn(palettes, palette)) throw new Error('Unknown palette.');
+    const style = { color: { fixed: palettes[palette].map }, opacity: 0.8,
+      size: { field: live ? 'Value' : 'Records', fixed: 6, min: 4, max: 18 },
+      symbol: { mode: 'fixed', fixed: 'img/icons/marker/circle.svg' } };
+    const map = panel(board, 'geomap', 'Tactical map · blocked events', 0, y, 16, 12, {
+      view: { id: 'coords', lat: 22, lon: 0, zoom: 1.4 },
+      controls: { showZoom: true, mouseWheelZoom: false }, tooltip: { mode: 'details' },
+      basemap: { type: 'geojson', name: 'Countries', tooltip: false, config: {
+        src: 'public/maps/countries.geojson', rules: [], style: { color: { fixed: '#566b82' }, opacity: 0.46, lineWidth: 1 } } },
+      layers: [{ type: 'markers', name: 'Blocked events', tooltip: true,
+        location: { mode: 'geohash', geohash: 'geohash' }, config: { style, showLegend: false } }]
+    });
+    const countries = panel(board, 'bargauge', 'Top countries · blocked events', 16, y, 8, 12,
+      { orientation: 'horizontal', displayMode: 'basic', reduceOptions: { values: false, calcs: ['lastNotNull'], fields: '' } });
+    countries.fieldConfig.defaults.min = 0;
+    return { map, countries };
+  }
+
   function snapshot(s, { demo = false, include = sections, palette = 'standard' } = {}) {
     if (!s.total) throw new Error('No matching events to export.');
-    const note = info(s, demo);
+    const note = info(s, demo) + (include.includes('map') ? ' ' + coverage(s) + '. Approximate source locations. ' +
+      (demo ? 'Fictional locations.' : attribution) : '');
     const board = dashboard('ThreatSignalRelay · ' + (demo ? 'Demo' : 'Firewall') + ' snapshot · ' + date(s.last),
       note, new Date(s.bins[0].time).toISOString(), new Date(s.bins.at(-1).time + s.step).toISOString());
     board.timepicker = { hidden: true };
@@ -126,6 +170,13 @@
       frame(p, [label], ['number'], [[count]]);
     });
     let y = 8;
+    if (include.includes('map')) {
+      const { map, countries } = mapPanels(board, y, palette, false);
+      frame(map, ['geohash', 'Records'], ['string', 'number'], s.map.cells.map(p => [p.cell, p.count]));
+      const top = s.map.countries;
+      frame(countries, top.map(([code]) => geo.countryName(code)), top.map(() => 'number'), [top.map(([, n]) => n)]);
+      y += 12;
+    }
     if (include.includes('timeline')) {
       const p = panel(board, 'timeseries', 'Records by action · UTC', 0, y, 24, 9,
         { legend: { displayMode: 'list', placement: 'bottom', showLegend: true }, tooltip: { mode: 'multi' } });
@@ -164,6 +215,19 @@
         'sum(count_over_time(' + selector + filter + ' [$__range])) or vector(0)', label);
     });
     let y = 4;
+    if (include.includes('map')) {
+      const { map, countries } = mapPanels(board, y, palette, true);
+      const blocked = selector + ' | action="Blocked"';
+      const group = (key, regex, k) => 'topk(' + k + ', sum by (' + key + ') (count_over_time(' +
+        blocked + ' | ' + key + '=~"' + regex + '" [$__range])))';
+      query(map, group('geohash', '[0-9bcdefghjkmnpqrstuvwxyz]{3}', maxCells), '{{geohash}}');
+      map.transformations = [{ id: 'labelsToFields', options: { mode: 'columns', keepLabels: ['geohash'] } },
+        { id: 'merge', options: {} }];
+      map.description = 'Top ' + maxCells + ' coarse source cells. Counts are observations. ' + attribution;
+      query(countries, group('tsr_country', '[A-Z]{2}', 10), '{{tsr_country}}');
+      countries.description = 'Country codes from the source database. ' + attribution;
+      y += 12;
+    }
     if (include.includes('timeline')) {
       query(panel(board, 'timeseries', 'Records by action', 0, y, 24, 9),
         'sum by (action) (count_over_time(' + selector + ' [$__auto]))', '{{action}}', false);
@@ -186,11 +250,47 @@
     const row = { schema: 'tsr1', time: new Date(e.time).toISOString(), timing: e.timing,
       firewall: TYPES[e.type], action: e.action, protocol: e.protocol, version: e.version };
     if (e.dport !== null) row.dport = e.dport;
+    if (e.action === 'Blocked' && e.geo) {
+      if (geo.validCell(e.geo.cell)) row.geohash = e.geo.cell;
+      if (geo.validCountry(e.geo.country)) row.tsr_country = e.geo.country;
+    }
     return row;
   }
 
   function escape(value) {
     return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  }
+
+  function mapSvg(s, palette = 'standard') {
+    if (!Object.hasOwn(palettes, palette)) throw new Error('Unknown palette.');
+    const { cells } = s.map;
+    const peak = cells[0]?.count || 1;
+    const points = cells.map(({ cell, count, codes }) => {
+      const { lat, lon } = geo.center(cell);
+      const x = ((lon + 180) * 3).toFixed(2), y = ((90 - lat) * 3).toFixed(2);
+      const r = (3 + 15 * Math.sqrt(count / peak)).toFixed(1);
+      const label = (codes.map(geo.countryName).join(' / ') || 'Unknown country') + ' · ' +
+        count.toLocaleString('en-US') + ' blocked' + ' · cell ' + cell;
+      return `<circle cx="${x}" cy="${y}" r="${r}" data-codes="${codes.join(' ')}"><title>${escape(label)}</title></circle>`;
+    }).join('');
+    const height = cells.some(p => geo.center(p.cell).lat < -62) ? 540 : 468;
+    const water = palette === 'lcars' ? '#181520' : '#0c141e';
+    const land = palette === 'lcars' ? '#43354e' : '#2c4051';
+    return `<svg viewBox="0 0 1080 ${height}" role="img" aria-label="World map of approximate blocked source locations. ${coverage(s)}">
+      <rect width="1080" height="540" fill="${water}"/>
+      <path d="M0 90H1080M0 180H1080M0 270H1080M0 360H1080M0 450H1080M180 0V540M360 0V540M540 0V540M720 0V540M900 0V540" stroke="#8595ae" stroke-opacity=".13" stroke-dasharray="3 5"/>
+      <path d="${world}" transform="scale(.1)" fill="${land}" fill-rule="evenodd" stroke="${water}" stroke-width="9" stroke-linejoin="round"/>
+      <g fill="${palettes[palette].map}" fill-opacity=".77" stroke="#ffcc84" stroke-width=".8" stroke-opacity=".85">${points}</g></svg>`;
+  }
+
+  function printMap(s, palette, demo) {
+    const top = s.map.countries;
+    const rows = top.map(([code, n]) => '<tr><td>' + escape(geo.countryName(code)) + '</td><td>' + n + '</td></tr>').join('');
+    return '<section><h2>Tactical map · blocked events</h2><small>' + coverage(s) + '</small>' +
+      '<article style="align-items:center"><section style="flex:3;min-width:220px">' + mapSvg(s, palette) + '</section>' +
+      '<section><table><thead><tr><th>Top countries</th><th>Events</th></tr></thead><tbody>' +
+      rows + '</tbody></table></section></article><small>Approximate source locations · ' +
+      (demo ? 'Fictional demo locations' : attribution) + ' · Boundaries by Natural Earth</small></section>';
   }
 
   function html(s, { demo = false, include = sections, palette = 'standard' } = {}) {
@@ -212,12 +312,13 @@
       (palette === 'lcars' ? '<style>header{background:#161421;color:#ffcc99;border-left:28px solid #ffb346;border-radius:20px 0 0 20px;padding:8px 18px}main div{border-top-width:7px;border-radius:10px 10px 2px 2px}</style>' : '') +
       '<header>ThreatSignalRelay &nbsp; / &nbsp; ' + VERSION + '</header><h1>Firewall activity report</h1><p>' + escape(info(s, demo)) + '</p><main>' +
       cards.map(([k, v]) => '<div style="border-color:' + (colors[k] || '#cad7e2') + '">' + k + '<strong>' + v.toLocaleString('en-US') + '</strong></div>').join('') +
-      '</main>' + (include.includes('timeline') ? '<h2>Records by action</h2><figure>' + bars + '</figure><small>' +
+      '</main>' + (include.includes('map') ? printMap(s, palette, demo) : '') +
+      (include.includes('timeline') ? '<h2>Records by action</h2><figure>' + bars + '</figure><small>' +
         date(s.bins[0].time) + ' · ' + s.step / 1000 + ' s per bar · peak ' + max + '</small>' : '') +
       '<article>' + tables + '</article><footer>Observe. Correlate. Report. &nbsp; / &nbsp; Counts describe firewall decisions, not verified attacks.</footer></html>';
   }
 
-  const api = { summarize, snapshot, html, record, lokiDashboard, sections, date, colors, palettes };
+  const api = { summarize, snapshot, html, record, lokiDashboard, sections, date, colors, palettes, mapSvg, coverage, attribution };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.TSRReports = api;
 })();

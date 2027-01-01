@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.02 — 2027-01-01
+
+### Added
+
+- Map blocked events and highlight the top countries using embedded Natural Earth boundaries.
+- Load GeoLite2 City or GeoIP2 City locally for IPv4 and IPv6. Keep fictional locations in the demo.
+- Download GeoLite2 City with a separate interactive helper. No database or credentials are bundled.
+- Opt into coarse location data in Grafana snapshots, Loki dashboards, JSONL and print reports.
+- Test coverage, special address exclusions, malformed inputs and browser data removal.
+
 ## 0.01 — 2027-01-01
 
 ### Added

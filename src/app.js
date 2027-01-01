@@ -2,6 +2,7 @@
 'use strict';
 (() => {
   const C = globalThis.TSRCore, R = globalThis.TSRReports, D = globalThis.TSRDemo;
+  const G = globalThis.TSRGeo, map = globalThis.TSRMap;
   const $ = id => document.getElementById(id);
   const number = n => n.toLocaleString('en-US');
   const icons = {
@@ -21,6 +22,7 @@
     hide: 'M3 3l18 18M6 6Q3 8 2 12q6 9 14 6M10 5q7-2 12 7l-3 4M9 10a3 3 0 0 0 5 5',
     search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',
     plus: 'M12 4v16M4 12h16', close: 'M5 5l14 14M19 5 5 19',
+    reset: 'M3 11a9 9 0 1 1 2.4 7M3 4v7h7',
     block: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M5 5l14 14',
     sources: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4',
     activity: 'M2 12h5l3-9 4 18 3-9h5', down: 'M6 9l6 6 6-6',
@@ -54,6 +56,7 @@
   let profiles = storedProfiles(), events = D.demo(), demo = true, masked = false;
   let page = 'overview', offset = 0, selected = [], summary, bins = [], rejected = 0, profileDraft = false;
   let aliases = new Map(), selectedFile = null, importToken = 0, sample = false;
+  let database = null;
   const keyOf = row => row.type + ':' + row.name;
   const format = () => document.querySelector('#formats input:checked').value;
   const palette = () => document.querySelector('#palettes input:checked').value;
@@ -76,6 +79,10 @@
   }
 
   function setData(rows, isDemo, skipped = 0) {
+    if (isDemo) D.locate(rows);
+    else G.enrich(rows, database);
+    $('include-map').checked = false;
+    map.clear();
     events = rows;
     demo = isDemo;
     rejected = skipped;
@@ -173,6 +180,7 @@
       <span class="rail"><i style="width:${100 * count / ports[0][1]}%"></i></span><b>${number(count)}</b></div>`).join('') ||
       '<div class="empty">No TCP or UDP ports in this selection.</div>';
     drawChart();
+    map.show(s, demo, database);
   }
 
   function drawChart() {
@@ -265,6 +273,12 @@
 
   function renderReport() {
     const s = summary, mode = format(), live = mode === 'loki';
+    const includeMap = $('include-map');
+    includeMap.disabled = !live && !s.map.located && !s.map.identified;
+    if (includeMap.disabled) includeMap.checked = false;
+    $('export-geo').textContent = live ? 'Map panels need a TSR stream enriched with --mmdb.' :
+      includeMap.disabled ? 'No known source locations. Load a City database in Settings or try the demo.' :
+        R.coverage(s) + '. Map exports include approximate regions and countries.';
     const scheme = palette();
     const swatches = R.palettes[scheme];
     const preview = $('palette-preview');
@@ -294,7 +308,7 @@
     $('report-help').textContent = live ?
       'This template reads the TSR JSONL schema from Loki. In Grafana, import the JSON and select your Loki source. Set up ingestion separately as described in the README.' :
       (!s.total ? 'Select or import events first.' :
-        'Includes the firewall and time range shown above. Event table searches do not apply. Only aggregate counts and timestamps are exported. ' +
+        'Includes the firewall and time range shown above. Event table searches do not apply. No IP addresses are exported. ' +
         (mode === 'html' ? 'Open the file locally and use Print to save a PDF.' : 'In Grafana, go to Dashboards → New → Import and upload the JSON file.'));
     $('download').disabled = !live && !s.total;
     $('download').innerHTML = icon('download') + (mode === 'html' ? 'Download report' : 'Download dashboard');
@@ -313,6 +327,36 @@
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  };
+
+  function useDatabase(next) {
+    if (!demo) G.enrich(events, next);
+    database = next;
+    $('include-map').checked = false;
+    $('remove-city').disabled = !database;
+    $('city-state').textContent = database ? database.edition + ' · built ' + database.built +
+      ' · ' + (demo ? 'Ready for local imports.' : R.coverage(R.summarize(events)) + '.') : 'No database loaded.';
+    map.clear();
+    render();
+  }
+  $('choose-city').onclick = () => $('city-file').click();
+  $('remove-city').onclick = () => useDatabase(null);
+  $('city-file').onchange = async () => {
+    const file = $('city-file').files[0];
+    if (!file) return;
+    $('choose-city').disabled = $('remove-city').disabled = true;
+    $('city-state').textContent = 'Reading City database locally…';
+    try {
+      if (file.size > G.MAX_BYTES) throw new C.Invalid('The database exceeds 192 MiB.');
+      useDatabase(G.open(new Uint8Array(await file.arrayBuffer())));
+    } catch (e) {
+      $('city-state').textContent = (e instanceof C.Invalid ? e.message : 'Unable to open the City database.') +
+        (database ? ' Previous database retained.' : ' No database loaded.');
+    } finally {
+      $('choose-city').disabled = false;
+      $('remove-city').disabled = !database;
+      $('city-file').value = '';
+    }
   };
 
   function addProfile(source) {

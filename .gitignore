@@ -9,6 +9,13 @@
 *.ndjson
 *.csv
 *.db
+*.mmdb
+*.tar.gz
+GeoIP.conf
+GeoIP.conf.*
+/secrets/
+__pycache__/
+*.pyc
 *.sqlite*
 *.pcap*
 *.har

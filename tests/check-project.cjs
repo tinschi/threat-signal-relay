@@ -18,7 +18,7 @@ const flags = [
 for (const name of tracked) {
   const full = path.join(root, name);
   assert.ok(!fs.lstatSync(full).isSymbolicLink(), 'Review symlink: ' + name);
-  assert.ok(!/(^|\/)(?:private|data|reports|dist|local|\.env[^/]*)(?:\/|$)|\.(?:csv|docx|log|ndjson|jsonl|sqlite3?|db|key|pem|pcap|xml|zip|har)$/i.test(name),
+  assert.ok(!/(^|\/)(?:private|data|reports|dist|local|secrets|GeoIP\.conf.*|\.env[^/]*)(?:\/|$)|\.(?:csv|docx|log|ndjson|jsonl|sqlite3?|db|mmdb|key|pem|pcap|xml|zip|har|gz)$/i.test(name),
     'Unexpected project file: ' + name);
   const bytes = fs.readFileSync(full);
   assert.ok(!bytes.includes(0), 'Review binary file: ' + name);
