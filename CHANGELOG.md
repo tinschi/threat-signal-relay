@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.11 — 2027-01-01
+
+- Replace file-age-only Cowrie readiness with explicit v1 health records. Empty markers now hold weak findings.
+- Include a local systemd health helper with a five-minute warm-up on startup and after interruptions.
+- Accept health records from existing sanitized relays and hold a weak scan when its source also touched an authentication port.
+
 ## 0.10 — 2027-01-01
 
 - Add source health, heartbeat warnings, clock checks and the latest provider outcome to the console.

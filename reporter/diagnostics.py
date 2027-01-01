@@ -322,7 +322,8 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
                 add("pass", "Cowrie heartbeat", f"Ready within {HEARTBEAT // SECOND} seconds. " +
                     quantity(checks["matched_logins"], "failed login") + " matched a unique WAN session.", 3)
             else:
-                add("warn", "Cowrie heartbeat missing", "Check the sanitized feed and its ready flag. Weak decoy probes wait for a fresh heartbeat.", 3)
+                add("warn", "Cowrie heartbeat missing", "Check the service and its five-minute warm-up. Use a fresh v1 "
+                    "heartbeat with ready=true. A timestamp on an empty auth.ready file is insufficient. Weak probes wait.", 3)
             if result.reasons["Rejected authentication records"] or (can_verify and result.reasons["Unmatched authentication events"]):
                 add("warn", "Unusable login evidence", "Check the strict v1 schema, dedicated ports, session start and source port. Never forward credentials.", 3)
         else:

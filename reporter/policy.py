@@ -339,7 +339,8 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
         checks["matched_logins"] += 1
 
     eligible = list(auth_candidates(auth_groups, trace is not None))
-    watch = set()
+    # A missing login feed can hide an escalation even if the decoy group alone is below threshold.
+    watch = {f.src for f in by_uid.values() if f.dport in cfg.auth_ports}
     for (src, _, kind, sid), hits in groups.items():
         hits.sort()
         if kind == "decoy connection":
@@ -357,8 +358,6 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
                 if trace is not None:
                     trace.append((candidate, "Below distinct port threshold"))
                 continue
-            if set(ports).intersection(cfg.auth_ports):
-                watch.add(src)
         eligible.append(candidate)
     best = {}
     for c in sorted(eligible, key=lambda x: (x.rank, x.last, x.hits, x.ports, x.sid)):

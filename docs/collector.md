@@ -63,7 +63,7 @@ docker compose -f compose.yaml -f compose.collector.yaml up -d --build
 | `conpot.jsonl` | [Conpot JSON](https://github.com/mushorg/conpot/blob/master/conpot/core/loggers/json_log.py) with `timestamp`, `src_ip`, `src_port`, `dst_port` and a supported TCP `data_type` |
 | `tpot.jsonl` | [T-Pot Logstash](https://github.com/telekom-security/tpotce/blob/master/docker/elk/logstash/dist/logstash.conf) normalized document or `_source` with `@timestamp`, `type`, `src_ip`, `src_port` and `dest_port` |
 | `auth.jsonl` | [Sanitized v1 failures](reporter.md#optional-sanitized-login-feed) for authentication ports without a native Cowrie or T-Pot binding |
-| `auth.ready` | An independent supervisor should refresh the file timestamp only while all selected authentication feeds are healthy. A marker older than 150 seconds holds weak probes on those ports |
+| `auth.ready` | A v1 JSON heartbeat from an independent supervisor. A file timestamp alone is ignored |
 
 For the first three files use the exact form
 `{"time_ns":1800000000000000000,"line":"WAN_TARGETS_V1 192.0.2.10"}`.
@@ -74,6 +74,44 @@ firewall once a minute through an existing trusted scheduler, inspect the
 addresses and collect its output. The script prints one row and makes no
 configuration changes. LAN addresses, carrier NAT and missing snapshots
 require investigation.
+
+## Cowrie service health
+
+**Upgrade from 0.10 and earlier.** Replace any job that only touches
+`auth.ready`. The collector reads the embedded timestamp and the boolean
+`ready` flag. A missing, empty, malformed, future or stale marker keeps weak
+findings on hold. File copies cannot refresh that timestamp.
+
+Choose the option that fits your source.
+
+- If you already have a service-aware relay, keep its v1 heartbeats with
+  the sanitized failures in `auth.jsonl`. This works without a separate
+  marker for a fully sanitized feed. A negative heartbeat takes precedence
+  over a positive one at the same timestamp.
+- With native Cowrie events, the private collector kit includes
+  `cowrie-health.py` when login correlation is enabled. Run the helper on
+  the systemd host that runs Cowrie. Specify the actual log and an existing
+  private output directory. Reserve the file `auth.ready` in that directory
+  for the helper. It replaces that file atomically.
+
+```sh
+python3 cowrie-health.py --unit cowrie.service --log /path/to/cowrie.json --output-dir /path/to/private-status
+```
+
+The helper uses [systemctl show](https://man7.org/linux/man-pages/man1/systemctl.1.html)
+every 30 seconds. It checks for a running service, a stable invocation ID
+and a readable regular log. It reads no log contents, needs no provider key
+and makes no network connections. Run it unprivileged under a local supervisor.
+Copy the JSON over a trusted one-way channel, keeping the original timestamp.
+Publish it next to the collector inputs with read access for UID 10001.
+
+On startup, a service restart, a failed check, a publication failure or a
+probe gap over 90 seconds, readiness requires another 300 continuous seconds.
+The helper cannot verify a remote forwarding queue. If an intermediate
+relay is used, it must withhold readiness during loss or backlog. For
+T-Pot or multiple sources use a supervisor covering **all** selected feeds.
+If both heartbeat sources are present, an unhealthy one prevents readiness.
+A heartbeat expires after 150 seconds.
 
 ## Trust boundaries and compatibility
 

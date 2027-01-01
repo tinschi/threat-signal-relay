@@ -229,8 +229,11 @@ normalized actions alone lack the packet evidence required by this reporter.
   failed logins in five minutes from the same source, on the same owned target
   and protocol, each uniquely correlated with a Zeek WAN session.
   SSH uses categories 18 and 22. Telnet uses 18. Protocols must qualify
-  independently. For designated ports, hold weak evidence if the latest ready
-  heartbeat is older than 150 seconds or reports a failure.
+  independently. When a source also has a verified handshake on a designated
+  authentication port, hold its weak findings until the latest heartbeat is
+  ready and at most 150 seconds old. This applies even to a scan on other
+  ports. Stronger, independently verified evidence keeps its priority.
+  See [service health](collector.md#cowrie-service-health) for the restart delay.
 - Choose the strongest candidate per source. A confirmed lower rank can
   escalate after 930 seconds. Equal, weaker, failed and unconfirmed attempts
   stay suppressed for 24 hours. An unknown transport outcome never triggers

@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .collector import plan
@@ -70,7 +71,8 @@ def kit(cfg):
         native = {p for ports in cfg.sensor_ports.values() for p in ports}
         if set(cfg.auth_ports) - native:
             names.append("auth.jsonl")
-        names.append("auth.ready (health marker from the sensor supervisor)")
+        files["cowrie-health.py"] = Path(__file__).with_name("cowrie_health.py").read_text(encoding="utf-8")
+        names.append("auth.ready (v1 heartbeat from the trusted supervisor, see docs/collector.md)")
     files["START.md"] = (
         "# Private collector kit\n\n"
         "Review the labels and WAN interface in plan.json. Keep this directory private.\n"
@@ -80,6 +82,14 @@ def kit(cfg):
         "\nStart the isolated local collector and reporter from the project directory.\n\n"
         f"```sh\n{profile.command} -f compose.yaml -f compose.collector.yaml up -d --build\n```\n"
     )
+    if "auth" in streams:
+        files["START.md"] += (
+            "\n## Cowrie health\n\n"
+            "Run cowrie-health.py on the Cowrie systemd host with --log and --output-dir. "
+            "Transport the resulting auth.ready JSON privately, preserving its embedded timestamp. "
+            "For a sanitized-only feed you can supply v1 heartbeats in auth.jsonl instead. "
+            "See docs/collector.md for warm-up and multi-feed requirements.\n"
+        )
     out = io.BytesIO()
     with ZipFile(out, "w", compression=ZIP_DEFLATED) as z:
         for name, value in files.items():

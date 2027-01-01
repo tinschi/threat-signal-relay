@@ -4,6 +4,7 @@ from dataclasses import asdict, fields
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 import time
 
@@ -43,6 +44,24 @@ def records(path):
             row = decode(raw)
             require(isinstance(row, dict))
             yield row
+
+
+def health_marker(root, now):
+    """A fresh file mtime cannot establish that the source service is running."""
+    path = root / "auth.ready"
+    try:
+        info = path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_size <= 1024)
+        with path.open("rb") as file:
+            data = file.read(1025)
+        require(len(data) <= 1024)
+        row = decode(data)
+        require(isinstance(row, dict) and set(row) == {"v", "kind", "ts", "ready"})
+        require(type(row["v"]) is int and row["v"] == 1 and row["kind"] == "heartbeat")
+        require(type(row["ready"]) is bool and type(row["ts"]) is int and 0 <= now - row["ts"] <= HEARTBEAT)
+        return row
+    except (ValueError, TypeError, RecursionError, OSError):
+        return None
 
 
 def build(root, now):
@@ -95,23 +114,40 @@ def build(root, now):
             add("auth", ts, row)
 
     if "auth" in labels:
+        pulses = {}
         if set(cfg.auth_ports) - native:
             for row in records(root / "auth.jsonl"):
                 at = row["ts"]
                 if at < now - WINDOW:
                     continue
-                require(row["kind"] == "login_failed" and row["dport"] not in native)
                 parse_auth(json.dumps(row), at, now, now - WINDOW, cfg)
+                if row["kind"] == "heartbeat":
+                    pulses[at] = pulses.get(at, True) and row["ready"]
+                    continue
+                require(row["dport"] not in native)
                 add("auth", at, row)
-        # Only an independent supervisor may assert freshness, never the collector loop itself.
-        ready = root / "auth.ready"
-        if ready.is_file() and not ready.is_symlink():
-            stamp = ready.stat().st_mtime_ns
-            if 0 <= now - stamp <= HEARTBEAT:
-                add("auth", stamp, dict(v=1, ts=stamp, kind="heartbeat", ready=True))
+        pulse = combined_health(root, now, native, pulses)
+        if pulse:
+            add("auth", pulse["ts"], pulse)
     data = "".join(line + "\n" for line in output).encode()
     require(len(data) <= MAX_FILE_BYTES)
     return data, skipped
+
+
+def combined_health(root, now, native, pulses):
+    """Do not let one healthy feed override a second feed reporting an outage."""
+    marker = health_marker(root, now)
+    if marker is None and (native or (root / "auth.ready").exists()):
+        return None
+    if pulses:
+        latest = max(pulses)
+        if now - latest > HEARTBEAT:
+            return None
+        if not marker:
+            return dict(v=1, ts=latest, kind="heartbeat", ready=pulses[latest])
+        marker["ts"] = min(marker["ts"], latest)
+        marker["ready"] &= pulses[latest]
+    return marker
 
 
 def publish(dest, data):
