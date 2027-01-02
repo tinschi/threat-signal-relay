@@ -59,6 +59,7 @@
     $('access').hidden = false;
     $('access-error').textContent = message;
     $('wizard').reset();
+    draftSupport();
     $('code').value = '';
     for (const id of ['source-name', 'suggestions', 'checks', 'counters', 'found', 'inspector',
       'folder-command', 'folder-files', 'folder-state', 'folder-missing', 'folder-plan', 'interfaces']) $(id).replaceChildren();
@@ -391,6 +392,7 @@
     icon.setAttribute('aria-label', { pass: 'Passed', warn: 'Warning', error: 'Error', info: 'Information' }[row.level]);
     const text = el('div');
     text.append(el('b', row.title), el('p', row.detail));
+    if (row.code) text.append(el('small', row.code));
     item.append(icon, text);
     if (row.level === 'warn' || row.level === 'error') {
       const topics = row.feeds?.map(feedChapter) || [row.step === 2 ? 'wan' : row.step === 3 ? 'zeek' : selectedSource()];
@@ -461,12 +463,30 @@
     if (data.sources.length) root.append(el('small', 'Up to 20 sources. Numbers apply to this check only. Cached context cannot trigger a report.'));
   }
 
+  function draftSupport(data) {
+    $('draft-support').hidden = !data;
+    $('draft-support').open = false;
+    $('draft-result').textContent = '';
+    $('draft-data').value = data ? JSON.stringify(data, null, 2) : '';
+  }
+  $('copy-draft').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('draft-data').value);
+      $('draft-result').textContent = 'Report copied.';
+    } catch {
+      $('draft-data').focus();
+      $('draft-data').select();
+      $('draft-result').textContent = 'Selected. Copy manually.';
+    }
+  };
+
   function runChecks() {
     for (const step of [1, 2, 3]) if (!validate(step)) return;
     show(4);
     task('Checking evidence…', async () => {
       receipt = null;
       $('checks').replaceChildren();
+      draftSupport();
       inspectEvidence();
       $('counters').hidden = $('save-note').hidden = true;
       $('ack').checked = false;
@@ -474,6 +494,7 @@
       const data = await api('check', values());
       if (!session) return;
       inspectEvidence(data.inspector);
+      draftSupport(data.diagnostics);
       receipt = data.receipt;
       const warnings = data.rows.filter(row => row.level === 'warn').length;
       const errors = data.rows.some(row => row.level === 'error');

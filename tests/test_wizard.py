@@ -50,6 +50,13 @@ class Sources(unittest.TestCase):
         for value in (SRC, DST, "Synthetic", "50001", "3000::", "history"):
             self.assertNotIn(value, json.dumps([found, result]))
 
+    def test_missing_sensor_is_not_reported_as_an_ownership_failure(self):
+        cfg = replace(BASE, sensor_ports={"cowrie": [22]})
+        self.feed(cfg)
+        titles = self.titles(cfg)
+        self.assertIn("Missing sensor confirmation", titles)
+        self.assertNotIn("Alert ownership", titles)
+
     def test_missing_truncated_empty_and_stale(self):
         self.assertIn("Input unavailable", self.titles())
         self.file.write_bytes(b'{"private":"discard"}')

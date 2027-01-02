@@ -10,7 +10,7 @@
 [![Automated tests](https://github.com/tinschi/threat-signal-relay/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/tinschi/threat-signal-relay/actions/workflows/checks.yml)
 [Interactive demo](https://tinschi.github.io/threat-signal-relay/#demo) · [Releases](https://github.com/tinschi/threat-signal-relay/releases) · [Test history](docs/validation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-**ThreatSignalRelay (TSR) 0.20** is a self-hosted, open-source firewall and
+**ThreatSignalRelay (TSR) 0.21** is a self-hosted, open-source firewall and
 honeypot reporter for **AbuseIPDB** and **SANS DShield**. It runs with Docker
 Compose. Send eligible inbound blocks from pfSense or compatible OPNsense
 logs to DShield. For AbuseIPDB, TSR checks Zeek TCP connections against
@@ -26,6 +26,18 @@ without an API key, firewall or honeypot. Grafana and GeoLite2 are optional.
 Compare the two scan thresholds and see when failed SSH logins replace
 a pending scan. The public demo only replays fictional observations.
 Keep real logs and setup codes on your own host.
+
+**Already installed?** Open **Reporter → Troubleshoot** or run the local
+diagnostic in the project directory. Append `--json` for a support report
+you can review before sharing with a person or AI assistant.
+
+```sh
+docker compose exec -T reporter python -m reporter.doctor
+```
+
+[Docker startup, SSH and error codes](docs/troubleshooting.md) ·
+[Enable pfSense or OPNsense logging](https://tinschi.github.io/threat-signal-relay/log-guide.html#firewall) ·
+[FortiGate and UFW dashboard imports](https://tinschi.github.io/threat-signal-relay/log-guide.html#imports)
 
 ## What problems does ThreatSignalRelay solve?
 

@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from . import telemetry
+from . import doctor, telemetry
 from .config import STATE, PROVIDERS, decode, load, require
 from .delivery import check_queue, delivery_status, ledger, process, totals, utc, paused
 from .diagnostics import failure
@@ -257,8 +257,9 @@ class Handler(BaseHTTPRequestHandler):
             response = telemetry.metrics(status, monitoring)
             mime = "text/plain; version=0.0.4"
         elif path in ("/status.json", "/health"):
-            value = dict(status, monitoring=monitoring, zone=perimeter.zone,
-                         profile=perimeter.name) if path == "/status.json" else {"state": status["state"]}
+            current = status
+            value = dict(current, monitoring=monitoring, zone=perimeter.zone, diagnostics=doctor.report(current),
+                         profile=perimeter.name) if path == "/status.json" else {"state": current["state"]}
             response = json.dumps(value).encode()
             mime = "application/json"
         elif path in ASSETS:

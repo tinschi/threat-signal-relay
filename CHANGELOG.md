@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.21 — 2027-01-02
+
+- Troubleshoot the last poll from the reporter console or Docker with stable codes, local next steps and a support JSON report.
+- Add Docker and SSH checks for people and AI assistants, an offline diagnostic catalog and a separate report for unsaved setup checks. Distinguish missing sensor evidence from WAN failures.
+- Explain how to enable logging for pfSense, OPNsense, FortiGate and UFW. FortiGate and UFW remain dashboard imports only.
+
 ## 0.20 — 2027-01-02
 
 - Show why each finding is held in the evidence inspector and copy application labels with source suggestions.

@@ -43,7 +43,19 @@ async function run() {
       return route.abort();
     });
     await page.goto(host);
-    await page.getByText('Setup required').waitFor();
+    await page.getByText('Setup required', {exact:true}).waitFor();
+    await page.click('#doctor summary');
+    assert.match(await page.innerText('#doctor-list'), /TSR-002/);
+    assert.equal(await page.locator('#doctor-list a').getAttribute('href'), '/setup/log-guide.html#start');
+    assert.deepEqual(JSON.parse(await page.inputValue('#doctor-data')), status.diagnostics);
+    await page.click('#copy-doctor');
+    await page.locator('#copy-result').filter({hasText: /copied|Selected/}).waitFor();
+    for (const width of [320, 390, 1370]) {
+      await page.setViewportSize({width, height:980});
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    if (process.env.TSR_CAPTURE) await page.screenshot({path: path.join(process.env.TSR_CAPTURE, 'doctor.png'), fullPage:true});
+    await page.click('#doctor summary');
     assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     assert.equal(await page.getByText('Preview', { exact: true }).count(), 2);
     if (process.env.TSR_CAPTURE) await page.screenshot({path: path.join(process.env.TSR_CAPTURE, 'reporter.png')});
@@ -268,6 +280,15 @@ async function exerciseWizard(page, host, directory) {
   await widths();
   await page.click('#next');
   await page.getByText('No WAN snapshots', {exact:true}).waitFor();
+  await page.click('#draft-support summary');
+  const support = JSON.parse(await page.inputValue('#draft-data'));
+  assert.equal(support.state, 'draft');
+  assert.ok(support.findings.some(row => row.code === 'TSR-201'));
+  assert.ok(support.findings.some(row => row.code === 'TSR-206'));
+  assert.doesNotMatch(JSON.stringify(support), /3000::|receipt|inspector|profile|hostname|private\.invalid/);
+  await page.click('#copy-draft');
+  await page.locator('#draft-result').filter({hasText: /copied|Selected/}).waitFor();
+  await page.click('#draft-support summary');
   assert.equal(await page.locator('.check.warn').filter({hasText:'No WAN snapshots'}).locator('a').getAttribute('href'),'log-guide.html#wan');
   assert.equal(await page.locator('.check.warn').filter({hasText:'Cowrie heartbeat'}).locator('a').getAttribute('href'),'log-guide.html#honeypots');
   assert.equal(await page.locator('.check.warn').count(), 2);
@@ -313,6 +334,7 @@ async function exerciseWizard(page, host, directory) {
   assert.ok(!fs.existsSync(path.join(directory, 'settings.json')));
   await page.click('#next');
   await page.waitForSelector('#done');
+  assert.equal(await page.inputValue('#draft-data'), '');
   assert.equal(await page.locator('#inspector details').count(), 0);
   const saved = JSON.parse(fs.readFileSync(path.join(directory, 'settings.json'), 'utf8'));
   assert.equal(saved.abuseipdb, 'preview');

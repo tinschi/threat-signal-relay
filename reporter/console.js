@@ -86,11 +86,53 @@ function drawHealth(s, monitor) {
     el('health').dataset.monitor = 'yes';
   }
 }
+function drawDoctor(data, monitor) {
+  const box = el('doctor-list');
+  el('doctor').hidden = !data;
+  el('doctor-guide').hidden = monitor;
+  const text = data ? JSON.stringify(data, null, 2) : '';
+  if (text === el('doctor-data').value) return;
+  el('doctor-data').value = text;
+  put('copy-result', '');
+  box.replaceChildren();
+  if (!data) return;
+  const alerts = data.findings.filter(row => row.level !== 'info').length;
+  put('doctor-summary', alerts ? alerts + ' to review' : data.findings.length ? 'Guidance available' : 'No known issue');
+  el('doctor-summary').classList.toggle('alert', !!alerts);
+  if (!data.findings.length) box.textContent = 'No known issue in this poll. Provider acceptance is unverified.';
+  for (const row of data.findings) {
+    const item = document.createElement('article');
+    const code = document.createElement('b'), detail = document.createElement('p');
+    code.textContent = row.code + ' · ' + (row.provider ? row.provider + ' · ' : '') + row.title;
+    code.classList.toggle('alert', row.level !== 'info');
+    detail.textContent = row.action;
+    item.append(code, detail);
+    if (!monitor) {
+      const link = document.createElement('a');
+      link.href = '/setup/log-guide.html#' + row.guide;
+      link.textContent = 'Open guide →';
+      item.append(link);
+    }
+    box.append(item);
+  }
+}
+el('copy-doctor').onclick = async () => {
+  const field = el('doctor-data');
+  try {
+    await navigator.clipboard.writeText(field.value);
+    put('copy-result', 'Report copied.');
+  } catch {
+    field.focus();
+    field.select();
+    put('copy-result', 'Selected. Copy manually.');
+  }
+};
 function draw(s) {
   const monitor = s.state === 'monitor' || Boolean(s.zone && s.zone !== 'wan');
   for (const part of document.querySelectorAll('#guide, #start, .cards, .strip, .hint, #setup')) part.hidden = monitor;
   const profile = s.profile ? s.profile + ' · ' + s.zone.toUpperCase() + ' · ' : '';
   drawHealth(s, monitor);
+  drawDoctor(s.diagnostics, monitor);
   if (monitor) {
     state('status', 'off', 'Monitoring only');
     put('stamp', profile + 'Local snapshots');
@@ -137,6 +179,7 @@ async function refresh() {
     if (!res.ok) throw new Error();
     draw(await res.json());
   } catch {
+    drawDoctor(null, false);
     if (el('health').dataset.monitor === 'yes') {
       state('status', 'paused', 'Disconnected');
       put('health-summary', 'Readings may be stale');

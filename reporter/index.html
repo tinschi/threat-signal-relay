@@ -16,7 +16,7 @@
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.20</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.21</small></a>
       <nav aria-label="Workspace">
         <a href="/" aria-current="page">Reporter</a><a href="/tools/#overview">Tactical overview</a>
         <a href="/tools/#reports">Grafana exports</a><a href="/setup/" id="guide">Setup</a>
@@ -66,6 +66,19 @@
       <p id="health-note"></p>
       <div id="health-list"></div>
       <p id="monitor-help"></p>
+    </details>
+    <details id="doctor" hidden>
+      <summary>Troubleshoot <span id="doctor-summary"></span></summary>
+      <div id="doctor-list"></div>
+      <div class="support">
+        <div>
+          <h2>Support report</h2>
+          <p>Review before sharing. Includes the version, input type, delivery modes and findings. No addresses, raw logs or credentials. Nothing is uploaded.</p>
+        </div>
+        <button id="copy-doctor" class="test-button" type="button">Copy JSON</button>
+      </div>
+      <textarea id="doctor-data" rows="6" readonly spellcheck="false" aria-label="Support report JSON"></textarea>
+      <p><span id="copy-result" role="status"></span> <a id="doctor-guide" href="/setup/log-guide.html#doctor">Terminal and SSH checks →</a></p>
     </details>
     <div class="cards secondary">
       <section>

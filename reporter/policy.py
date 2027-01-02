@@ -339,6 +339,7 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
         # A required sensor applies to every path, including strong IDS signatures.
         # The unmatched flow has already been counted above.
         if dport in bound and matches[0].uid not in verified:
+            checks["awaiting_sensor"] += 1
             continue
         checks["correlated"] += 1
         groups[(src, dst, kind, sid if kind == "exploit" else 0)].append((at, dport, sid))

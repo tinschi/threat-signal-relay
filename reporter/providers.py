@@ -51,7 +51,7 @@ def dshield_request(packets, credentials):
     signature = base64.b64encode(digest).decode()
     auth = f"ISC-HMAC-SHA256 Credentials={signature} Userid={user} Nonce={nonce}"
     body = json.dumps(dict(type="firewall", logs=packets, authheader=auth), separators=(",", ":")).encode()
-    return Request(DSHIELD, data=body, headers={"Content-Type": "application/json", "User-Agent": "ThreatSignalRelay/0.20",
+    return Request(DSHIELD, data=body, headers={"Content-Type": "application/json", "User-Agent": "ThreatSignalRelay/0.21",
                                                 "X-ISC-Authorization": auth, "X-ISC-LogType": "firewall"})
 
 

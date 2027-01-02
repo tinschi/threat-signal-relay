@@ -9,6 +9,7 @@ import time
 from urllib.error import HTTPError, URLError
 
 from .config import INPUT, LABEL, decode, require
+from .doctor import pause_code
 from .firewalls import DECODERS, filterlog_header
 from .inputs import FeedError, file_rows, loki_page, receive, request
 from .intelligence import read_context
@@ -173,8 +174,10 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     summary = Counter()
     checks = Counter()
 
-    def add(level, title, detail, step=1, *, feeds=()):
+    def add(level, title, detail, step=1, *, feeds=(), code=None):
         row = dict(level=level, title=title, detail=detail, step=step)
+        if explain and code:
+            row["code"] = code
         if explain and feeds:
             row["feeds"] = list(feeds)
         rows.append(row)
@@ -195,7 +198,8 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     try:
         streams = receive(cfg, now, directory, get or bounded_reader(), observe)
     except Exception as exc:
-        add("error", "Input unavailable", failure(exc, cfg.source),
+        message = failure(exc, cfg.source)
+        add("error", "Input unavailable", message, code=pause_code(message),
             feeds=exc.feeds if isinstance(exc, FeedError) else ())
         return dict(rows=rows)
     matched = sum(map(len, streams.values()))
@@ -203,33 +207,33 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
         add("pass", "Log folder connected", quantity(summary["read"], "selected record") +
             " read from a fresh snapshot. Only the selected feeds are used.")
         if summary["future"]:
-            add("warn", "Clock skew", "Check time synchronization between the source and Docker host.")
+            add("warn", "Clock skew", "Check time synchronization between the source and Docker host.", code="TSR-108")
     elif cfg.source == "files":
         add("pass", "Local input readable", quantity(summary["read"], "complete line") + " read from events.jsonl.")
         if summary["unit"]:
-            add("error", "Timestamp units", "time_ns looks too small. Convert the source timestamp to integer UTC nanoseconds.")
+            add("error", "Timestamp units", "time_ns looks too small. Convert the source timestamp to integer UTC nanoseconds.", code="TSR-114")
         elif summary["read"] and summary["future"] == summary["read"]:
-            add("error", "Clock ahead", "All input timestamps are in the future. Compare the collector and Docker host clocks in UTC.")
+            add("error", "Clock ahead", "All input timestamps are in the future. Compare the collector and Docker host clocks in UTC.", code="TSR-108")
         elif summary["read"] and summary["old"] == summary["read"]:
-            add("warn", "Stale file", "The newest record is older than 33 minutes. Check the collector and file rotation.")
+            add("warn", "Stale file", "The newest record is older than 33 minutes. Check the collector and file rotation.", code="TSR-109")
         elif summary["future"]:
-            add("warn", "Clock skew", quantity(summary["future"], "future row") + " ignored. Check UTC clock synchronization.")
+            add("warn", "Clock skew", quantity(summary["future"], "future row") + " ignored. Check UTC clock synchronization.", code="TSR-108")
         if summary["read"] > summary["old"] + summary["future"] and not summary["host"]:
             hint = "hostname" if summary["job"] else "job"
-            add("warn", "Firewall labels", f"No matching firewall {hint} label. Inspect the source and compare exact spelling and case.")
+            add("warn", "Firewall labels", f"No matching firewall {hint} label. Inspect the source and compare exact spelling and case.", code="TSR-109")
     else:
         add("pass", "Loki queries complete", quantity(len(streams), "configured stream") + " checked through the reporter network.")
     if not matched:
         if not any(row["level"] in ("error", "warn") for row in rows):
             hint = ("Check file updates and event times in the WAN log folder." if cfg.source == "folder"
                     else "Check job, application, hostname and facility.")
-            add("warn", "No current matches", hint + " A quiet source can also be empty.")
+            add("warn", "No current matches", hint + " A quiet source can also be empty.", code="TSR-109")
         return dict(rows=rows, counts=dict(records=0, packets=0, abuse=0, waiting=0))
     try:
         trace = [] if explain else None
         result = review(cfg, streams, now, checks=checks, trace=trace)
     except BAD_ROW:
-        add("error", "Conflicting evidence", "Check for conflicting Zeek UIDs or reused Cowrie event IDs. Resolve duplicate feeds before continuing.", 3, feeds=("flow", "auth"))
+        add("error", "Conflicting evidence", "Check for conflicting Zeek UIDs or reused Cowrie event IDs. Resolve duplicate feeds before continuing.", 3, feeds=("flow", "auth"), code="TSR-113")
         return dict(rows=rows)
     wan = Wan(cfg, streams.get("wan", []), now)
     # One missing prerequisite should not look like several independent sensor faults.
@@ -239,19 +243,19 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     elif not wan.times:
         hint = ("Check wan.jsonl and the firewall snapshot job." if cfg.source == "folder"
                 else "Check the WAN application, hostname and facility.")
-        add("warn", "No WAN snapshots", hint + " Send WAN_TARGETS_V1 before and after each event.", 2)
+        add("warn", "No WAN snapshots", hint + " Send WAN_TARGETS_V1 before and after each event.", 2, code="TSR-201")
     elif not wan.points[wan.times[-1]]:
-        add("warn", "Unusable WAN snapshot", "The latest snapshot is empty, invalid or conflicting. Check the publisher and public address format.", 2)
+        add("warn", "Unusable WAN snapshot", "The latest snapshot is empty, invalid or conflicting. Check the publisher and public address format.", 2, code="TSR-201")
     elif not wan.fresh:
         age = (now - wan.times[-1]) // SECOND
-        add("warn", "Stale WAN snapshot", f"Newest update is {age} seconds old. Send snapshots at least every {WAN_GAP // SECOND} seconds.", 2)
+        add("warn", "Stale WAN snapshot", f"Newest update is {age} seconds old. Send snapshots at least every {WAN_GAP // SECOND} seconds.", 2, code="TSR-201")
     else:
         pairs = sum(bool(wan.at(t)) for t in wan.times[:-1])
         can_verify = pairs > 0
         if pairs:
             add("pass", "WAN snapshots", quantity(pairs, "stable interval") + " found. Each event still needs matching snapshots on both sides.", 2)
         else:
-            add("warn", "No stable WAN interval", "Check for address changes, conflicting values or gaps over 180 seconds. A single snapshot is insufficient.", 2)
+            add("warn", "No stable WAN interval", "Check for address changes, conflicting values or gaps over 180 seconds. A single snapshot is insufficient.", 2, code="TSR-201")
     if not can_verify:
         rows[-1]["detail"] += " Delivery waits for verified WAN ownership."
 
@@ -263,22 +267,22 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     elif not packets:
         hint = ("Check filter.log or filterlog.jsonl for inbound blocks" if cfg.source == "folder"
                 else "Check the packet application, job and hostname")
-        add("warn", "No recent firewall packets", "No filterlog rows in the last 15 minutes. " + hint + " or wait for traffic.", feeds=("packet",))
+        add("warn", "No recent firewall packets", "No filterlog rows in the last 15 minutes. " + hint + " or wait for traffic.", feeds=("packet",), code="TSR-202")
     else:
         header = DECODERS[cfg.packet_format][0]
         valid = [fields for line in packets if (fields := header(line))]
         inbound = [f for f in valid if f[1:] == ("match", "block", "in")]
         count = sum(f[0] == cfg.wan_interface for f in inbound)
         if not valid:
-            add("warn", "Unexpected packet format", "Use raw pfSense-compatible filterlog CSV without the syslog envelope.", feeds=("packet",))
+            add("warn", "Unexpected packet format", "Use raw pfSense-compatible filterlog CSV without the syslog envelope.", feeds=("packet",), code="TSR-104")
         elif not inbound:
-            add("info", "No inbound blocks", "Firewall records arrived, but none have match, block and in. Keep existing protections in place.")
+            add("info", "No inbound blocks", "Firewall records arrived, but none have match, block and in. Keep existing protections in place.", code="TSR-209")
         elif not count:
-            add("warn", "WAN interface mismatch", "Inbound blocks use a different interface. Compare the fifth CSV column with the configured WAN interface.", feeds=("packet",))
+            add("warn", "WAN interface mismatch", "Inbound blocks use a different interface. Compare the fifth CSV column with the configured WAN interface.", feeds=("packet",), code="TSR-211")
         else:
             add("pass", "Firewall interface", quantity(count, "inbound block") + " matched the selected WAN interface.")
             if can_verify and not result.packets:
-                add("warn", "No eligible DShield packets", "Verify WAN ownership, timestamps and exclusions. Non-initial TCP packets and common UDP replies are filtered.", 2)
+                add("warn", "No eligible DShield packets", "Verify WAN ownership, timestamps and exclusions. Non-initial TCP packets and common UDP replies are filtered.", 2, code="TSR-209")
 
     if cfg.abuseipdb == "off" or not cfg.zeek_host:
         add("info", "AbuseIPDB unavailable", "Zeek is optional for DShield. AbuseIPDB needs an enabled source and verified WAN handshakes.", 3)
@@ -296,63 +300,68 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
         if not flows:
             hint = ("Check conn.log or zeek.jsonl for TCP connections." if cfg.source == "folder"
                     else "Check the Zeek job, application and hostname.")
-            add("warn", "No Zeek records", hint + " The reporter looks back 30 minutes.", 3)
+            add("warn", "No Zeek records", hint + " The reporter looks back 30 minutes.", 3, code="TSR-208")
         elif not selected:
-            add("warn", "Zeek capture mismatch", "No conn JSON matches capture_node and capture_interface. Check the trusted WAN sensor and field names.", 3)
+            add("warn", "Zeek capture mismatch", "No conn JSON matches capture_node and capture_interface. Check the trusted WAN sensor and field names.", 3, code="TSR-212")
         elif not checks["handshakes"]:
-            add("warn", "No completed handshake", quantity(selected, "matching record") + ". Check TCP history, state, missed bytes and timing. A blocked SYN alone cannot qualify.", 3)
+            add("warn", "No completed handshake", quantity(selected, "matching record") + ". Check TCP history, state, missed bytes and timing. A blocked SYN alone cannot qualify.", 3, code="TSR-204")
         elif not can_verify:
             add("info", "Zeek handshakes observed", quantity(checks["handshakes"], "complete handshake") +
                 " found. The reporter still needs WAN evidence for correlation.", 3)
         elif not checks["owned_flows"]:
-            add("warn", "No owned Zeek flows", "Handshakes arrived. Check WAN addresses at flow start, exclusions, capture location and the 30-minute window.", 2)
+            add("warn", "No owned Zeek flows", "Handshakes arrived. Check WAN addresses at flow start, exclusions, capture location and the 30-minute window.", 2, code="TSR-201")
         else:
             add("pass", "Zeek WAN handshakes", quantity(checks["owned_flows"], "distinct qualifying connection") + " with matching WAN ownership.", 3)
         if checks["bad_flow_time"]:
             add("warn", "Zeek timestamp mismatch", "Use the Zeek start time (ts) within 1 ms or the completion time. "
-                "Intermediate timestamps are rejected.", 3)
+                "Intermediate timestamps are rejected.", 3, code="TSR-212")
         if checks["handshakes"]:
             add("info", "Zeek timestamps", f'{checks["start_stamped"]} start-stamped and {checks["end_stamped"]} '
                 "completion-stamped records passed the time check.", 3)
         if cfg.source == "folder" and not cfg.folder_alerts:
             add("info" if cfg.dedicated else "warn", "Suricata input excluded",
-                "Only dedicated decoys can contribute AbuseIPDB evidence without IDS alerts.", 3, feeds=("alert", "auth"))
+                "Only dedicated decoys can contribute AbuseIPDB evidence without IDS alerts.", 3, feeds=("alert", "auth"),
+                code=None if cfg.dedicated else "TSR-215")
         elif not alerts:
             hint = ("Check eve.json or suricata.jsonl for supported TCP alerts" if cfg.source == "folder"
                     else "Check alert application and facility")
             add("info" if cfg.auth_host else "warn", "No Suricata alerts",
-                hint + " or wait for an alert. Dedicated decoy evidence is independent.", 1, feeds=("alert",))
+                hint + " or wait for an alert. Dedicated decoy evidence is independent.", 1, feeds=("alert",), code="TSR-210")
         elif not checks["approved_alerts"]:
-            add("warn", "No supported alerts", "Check Suricata fast format, signature and priority. Alerts less than ten seconds old wait for the next poll.", 3, feeds=("alert",))
+            add("warn", "No supported alerts", "Check Suricata fast format, signature and priority. Alerts less than ten seconds old wait for the next poll.", 3, feeds=("alert",), code="TSR-213")
         else:
             if checks["correlated"]:
                 add("pass", "Exact alert correlation", quantity(checks["correlated"], "alert") + " matched by addresses, ports, direction and time.", 3)
             if checks["ambiguous"]:
-                add("warn", "Ambiguous connections", quantity(checks["ambiguous"], "alert") + " with multiple matching connections. Check duplicate Zeek sources.", 3)
+                add("warn", "Ambiguous connections", quantity(checks["ambiguous"], "alert") + " with multiple matching connections. Check duplicate Zeek sources.", 3, code="TSR-204")
             if checks["unmatched"]:
-                add("warn", "Missing matching flow", quantity(checks["unmatched"], "alert") + " without a match. Compare capture times and pre-NAT tuples. Zeek can log at connection close.", 3)
-            if can_verify and checks["approved_alerts"] > checks["correlated"] + checks["ambiguous"] + checks["unmatched"]:
-                add("warn", "Alert ownership", "Some supported alerts failed the WAN or exclusion checks. Verify addresses at the event time.", 2)
+                add("warn", "Missing matching flow", quantity(checks["unmatched"], "alert") + " without a match. Compare capture times and pre-NAT tuples. Zeek can log at connection close.", 3, code="TSR-204")
+            if checks["awaiting_sensor"]:
+                add("warn", "Missing sensor confirmation", "Match each alert to its assigned honeypot and Zeek session.", 3,
+                    feeds=tuple("sensor_" + name for name in cfg.sensor_ports), code="TSR-205")
+            accounted = sum(checks[k] for k in ("correlated", "ambiguous", "unmatched", "awaiting_sensor"))
+            if can_verify and checks["approved_alerts"] > accounted:
+                add("warn", "Alert ownership", "Some supported alerts failed the WAN or exclusion checks. Verify addresses at the event time.", 2, code="TSR-201")
         if result.reasons["Below distinct port threshold"]:
             add("info", "Below scan threshold", f"Scan or decoy evidence covered fewer than {cfg.scan_ports} distinct "
-                "destination ports for the same source and WAN target. Repeated hits on one port count once.", 3)
+                "destination ports for the same source and WAN target. Repeated hits on one port count once.", 3, code="TSR-207")
         if cfg.dedicated:
             add("info", "Dedicated decoys", quantity(len(cfg.dedicated), "TCP port") + " configured. " +
                 quantity(checks["decoy_connections"], "verified decoy connection") + " in this window.", 3)
             for name in cfg.sensor_ports:
                 if not streams.get("sensor_" + name):
-                    add("warn", name + " feed quiet", "No sensor observations matched. Check the collector and assigned TCP ports.", 3, feeds=("sensor_" + name,))
+                    add("warn", name + " feed quiet", "No sensor observations matched. Check the collector and assigned TCP ports.", 3, feeds=("sensor_" + name,), code="TSR-205")
             if result.reasons["Unmatched or invalid decoy observations"]:
-                add("warn", "Decoy correlation", "Check public ports, peer addresses, timing and duplicate Zeek connections.", 3, feeds=("auth",))
+                add("warn", "Decoy correlation", "Check public ports, peer addresses, timing and duplicate Zeek connections.", 3, feeds=("auth",), code="TSR-205")
         if cfg.auth_host:
             if result.auth_ready:
                 add("pass", "Cowrie heartbeat", f"Ready within {HEARTBEAT // SECOND} seconds. " +
                     quantity(checks["matched_logins"], "failed login") + " matched a unique WAN session.", 3)
             else:
                 add("warn", "Cowrie heartbeat missing", "Check the service and its five-minute warm-up. Use a fresh v1 "
-                    "heartbeat with ready=true. A timestamp on an empty auth.ready file is insufficient. Weak probes wait.", 3, feeds=("auth",))
+                    "heartbeat with ready=true. A timestamp on an empty auth.ready file is insufficient. Weak probes wait.", 3, feeds=("auth",), code="TSR-206")
             if result.reasons["Rejected authentication records"] or (can_verify and result.reasons["Unmatched authentication events"]):
-                add("warn", "Unusable login evidence", "Check the strict v1 schema, dedicated ports, session start and source port. Never forward credentials.", 3, feeds=("auth",))
+                add("warn", "Unusable login evidence", "Check the strict v1 schema, dedicated ports, session start and source port. Never forward credentials.", 3, feeds=("auth",), code="TSR-214")
         else:
             add("info", "Login correlation off", "Dedicated decoy ports can still contribute verified connections.", 3)
     detail = dict(inspector=inspect_evidence(trace, result, cfg, now)) if explain else {}

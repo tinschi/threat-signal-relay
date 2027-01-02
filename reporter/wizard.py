@@ -9,7 +9,7 @@ import secrets
 from threading import Lock
 import time
 
-from . import folder, setup
+from . import doctor, folder, setup
 from .config import LABEL, PROVIDERS, SENSORS, Settings, decode, ip, load
 from .diagnostics import APPLICATIONS, diagnose, failure, inventory
 from .fileio import read_small
@@ -227,6 +227,7 @@ class Wizard:
         if action == "check":
             self.checked = None
             result = dict(diagnose(cfg, time.time_ns(), explain=True))
+            result["diagnostics"] = doctor.draft_report(cfg.source, result["rows"])
             authorize(code)
             levels = {row["level"] for row in result["rows"]}
             if not locked(old) and "error" not in levels:

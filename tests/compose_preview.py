@@ -77,4 +77,9 @@ assert current["abuseipdb"] == current["dshield"] == "preview"
 assert current["abuse_ready"] == current["dshield_ready"] == 1
 assert current["confirmed"] == current["transported"] == current["queued"] == 0
 assert all(value not in json.dumps(current) for value in (SRC, DST))
+doctor = json.loads(subprocess.check_output(
+    ["docker", "compose", "exec", "-T", "reporter", "python", "-m", "reporter.doctor", "--json"]))
+assert doctor == current["diagnostics"]
+assert doctor["state"] == "running" and doctor["input"] == "files"
+assert all(value not in json.dumps(doctor) for value in (SRC, DST, "edge", "capture", "outside"))
 print("Compose loaded guided settings and recognized two independent preview cases. No submissions.")

@@ -129,6 +129,9 @@ legend{padding:0}
 #inspector ul{list-style:none;padding-left:12px;border-left:2px solid var(--green-line);margin:10px 0 2px}
 #inspector ul.held{border-color:var(--amber);color:inherit}
 #inspector ul.eligible{color:inherit}
+#draft-support{margin:18px 0;overflow-wrap:anywhere}
+#draft-data{display:block;width:100%;margin:12px 0;resize:vertical;font:12px/1.5 monospace}
+#draft-result,.check small{font-size:12px;color:var(--muted)}
 #inspector li{font-size:13px;font-variant-numeric:tabular-nums;padding:3px 0}
 .check{padding:14px 0;align-items:flex-start;border-bottom:1px solid var(--line)}
 .check .state{display:grid;place-items:center;width:22px;height:22px;font-size:13px;border-radius:50%;font-weight:700;flex:none}

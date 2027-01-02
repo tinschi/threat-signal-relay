@@ -56,6 +56,19 @@ section,details,.strip{background:var(--card);border:1px solid var(--line);borde
 #health-list .title{flex-wrap:wrap;gap:6px}
 #health-list p{font-variant-numeric:tabular-nums;margin:4px 0 0}
 #monitor-help,#stamp{overflow-wrap:anywhere}
+#doctor{margin-bottom:16px;overflow-wrap:anywhere}
+#doctor summary{font-size:15px;color:inherit}
+#doctor-summary{color:var(--green);font-size:12px;margin-left:10px}
+#doctor .alert{color:var(--amber)}
+#doctor-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px;margin:16px 0;font-size:13px;color:var(--muted)}
+#doctor article{padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+#doctor b{color:var(--neutral)}
+#doctor p{font-size:13px;margin:5px 0}
+#doctor a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+.support{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.support div{flex:1 1 270px}
+#doctor-data{font:12px/1.5 monospace;display:block;width:100%;margin:8px 0;border:1px solid var(--border);border-radius:7px;resize:vertical;color:var(--neutral);background:var(--surface);padding:10px}
+#copy-result{color:var(--green)}
 .hint h2,summary{font-size:14px;font-weight:600}
 .hint{background:var(--surface);border-color:var(--border)}
 summary{cursor:pointer;color:var(--green)}

@@ -329,7 +329,8 @@ trigger automatic replays. The AbuseIPDB policy is unchanged. Records age out on
 polls after 24 hours. Secure backups and SQLite journals separately.
 Only the aggregate [reporter status](grafana.md#reporter-status) goes to stdout.
 
-Use `docker compose logs --tail 10 reporter` to check recent polls. Empty
+Start with [Troubleshoot and local diagnostics](troubleshooting.md).
+Use `docker compose logs --tail 10 reporter` privately to check recent polls. Empty
 counters can mean missing labels. The console and logs show a reason when
 processing pauses. The worker retries after 30 seconds. An incomplete read
 is discarded in full. Persistent overload will continue to pause processing.

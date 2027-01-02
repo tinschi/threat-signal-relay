@@ -17,7 +17,7 @@
 <body>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.20</small></a>
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.21</small></a>
       <nav aria-label="Workspace"><a href="/">Reporter</a><a href="/tools/#overview">Tactical overview</a>
         <a href="/tools/#reports">Grafana exports</a><a href="/setup/" aria-current="page">Setup</a></nav>
       <div class="theme-switch" hidden></div>
@@ -236,6 +236,13 @@
               <div id="counters" class="counters" hidden></div>
               <section id="inspector" hidden aria-label="Evidence inspector"></section>
               <div id="checks"></div>
+              <details id="draft-support" hidden>
+                <summary>Support report for these checks</summary>
+                <p>Review before sharing. Only this draft's input type, version and predefined findings are included. No raw evidence, labels or setup codes.</p>
+                <textarea id="draft-data" rows="6" readonly spellcheck="false" aria-label="Draft support report JSON"></textarea>
+                <button type="button" class="quiet" id="copy-draft">Copy JSON</button>
+                <span id="draft-result" role="status"></span>
+              </details>
               <div id="save-note">
                 <p id="save-help"></p>
                 <label class="tick" id="warning-box" hidden><input type="checkbox" id="ack"><span>I reviewed the warnings. Missing evidence will remain on hold.</span></label>

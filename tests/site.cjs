@@ -164,7 +164,7 @@ async function check(browser, url) {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Guide overflow at '+width);
     if(width===1440||width===390) await image('log-guide-'+width);
   }
-  for(const id of ['folder','files','loki','pfsense','opnsense','receiver','zeek','suricata','honeypots','wan','checks']) {
+  for(const id of ['folder','files','loki','pfsense','opnsense','receiver','fortigate','ufw','zeek','suricata','honeypots','wan','doctor','checks']) {
     await page.click('nav a[href="#'+id+'"]');
     await page.locator('nav a[aria-current][href="#'+id+'"]').waitFor();
     assert.equal(page.url(),url+'log-guide.html#'+id);
