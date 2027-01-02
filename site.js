@@ -89,11 +89,16 @@
   const captions = {
     setup: 'The reporter finds three synthetic inputs. You still verify the WAN before saving.',
     overview: 'Offline workspace with 2,037 synthetic events and fictional locations.',
-    builder: 'The Grafana export controls with the optional LCARS palette selected.',
-    lcars: 'The standalone LCARS report with the same simulated firewall activity.'
+    builder: 'The Grafana export controls with the optional LCARS (Alpha) palette selected.',
+    lcars: 'The standalone LCARS (Alpha) report with the same simulated firewall activity.'
   };
-  buttons('gallery', key => {
-    $('zoom').href = $('shot').src = key + '.png';
+  function showShot(key) {
+    const light = document.documentElement.dataset.theme === 'light' && key !== 'lcars';
+    $('zoom').href = $('shot').src = key + (light ? '-light.png' : '.png');
     $('shot').alt = $('caption').textContent = captions[key];
-  });
+  }
+  const syncShot = () => showShot($('gallery').querySelector('[aria-pressed=true]').value);
+  buttons('gallery', showShot);
+  document.addEventListener('tsr-theme-change', syncShot);
+  syncShot();
 })();
