@@ -17,7 +17,8 @@ const prefix = '/threat-signal-relay/';
 const root = path.resolve(__dirname, '../dist/pages');
 const files = ['index.html','LICENSE','.nojekyll','mark.svg','world.js','globe.js','site.js','site.css',
                'replay.js','sitemap.xml','builder.png','lcars.png','overview.png','preview.png','setup.png',
-               'log-guide.html','log-guide.css','log-guide.js'];
+               'log-guide.html','log-guide.css','log-guide.js','theme.css','theme.js',
+               'setup-light.png','overview-light.png','builder-light.png'];
 assert.deepEqual(fs.readdirSync(root).sort(),files.toSorted());
 for(const file of files) {
   const full = path.join(root,file);
@@ -61,7 +62,11 @@ async function check(browser, url) {
       }
     }});
   });
+  await page.emulateMedia({colorScheme:'light'});
   await page.goto(url);
+  assert.equal(await page.getAttribute('html','data-theme'),'light');
+  await page.getByRole('button',{name:'Dark mode'}).click();
+  assert.equal(await page.getAttribute('html','data-theme'),'dark');
   assert.match(await page.title(), /ThreatSignalRelay/);
   assert.equal(await page.locator('h1').count(),1);
   assert.ok((await page.locator('.version').innerText()).includes(VERSION));
@@ -110,7 +115,13 @@ async function check(browser, url) {
   for(const item of ['setup','builder','lcars','overview']){
     await page.click('#gallery button[value="'+item+'"]');
     await page.locator('#shot').evaluate(e=>e.decode());
-    assert.match(await page.locator('#zoom').getAttribute('href'),new RegExp(item));
+    for (const mode of ['light','dark']) {
+      await page.click('.theme-switch button[value="'+mode+'"]');
+      await page.locator('#shot').scrollIntoViewIfNeeded();
+      await page.locator('#shot').evaluate(e=>e.decode());
+      const expected = item+(mode==='light' && item!=='lcars'?'-light':'')+'.png';
+      assert.ok((await page.locator('#zoom').getAttribute('href')).endsWith(expected));
+    }
   }
   await page.locator('#faq summary').first().click();
   await page.locator('#downloads summary').click();
@@ -132,6 +143,9 @@ async function check(browser, url) {
     }
   }
   await page.goto(url + 'log-guide.html');
+  assert.equal(await page.getAttribute('html','data-theme'),'dark');
+  await page.getByRole('button',{name:'Light mode'}).click();
+  assert.equal(await page.getAttribute('html','data-theme'),'light');
   assert.equal(await page.locator('h1').innerText(),'Connect your logs.');
   const canonical = 'https://tinschi.github.io/threat-signal-relay/log-guide.html';
   assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),canonical);

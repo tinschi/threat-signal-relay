@@ -59,6 +59,8 @@
   let database = null;
   const keyOf = row => row.type + ':' + row.name;
   const format = () => document.querySelector('#formats input:checked').value;
+  const plotColors = { Records: 'var(--neutral)', Blocked: 'var(--amber)', Allowed: 'var(--green)',
+    Observed: 'var(--violet)', 'Unique sources': 'var(--violet)' };
   const palette = () => document.querySelector('#palettes input:checked').value;
   const included = () => Array.from(document.querySelectorAll('#sections input:checked'), el => el.value);
 
@@ -99,6 +101,7 @@
     $('firewall').value = '';
     $('period').value = '0';
     $('data-menu').innerHTML = icon(demo ? 'lab' : 'layers') + (demo ? 'Demo data' : rows.length ? 'Local data' : 'No data') + icon('down');
+    $('data-menu').title = 'Manage dataset · ' + $('data-menu').textContent;
     $('data-menu').classList.toggle('loaded', !demo);
     clearSearch();
     notice();
@@ -163,16 +166,16 @@
     const sourceBins = bins.map(() => new Set());
     for (const e of selected) sourceBins[Math.floor((e.time - bins[0].time) / s.step)].add(e.src);
     const metrics = [
-      ['Total events', s.total, 'activity', '#8caaff', bins.map(b => b.total)],
-      ['Blocked', s.counts.Blocked, 'block', R.colors.Blocked, bins.map(b => b.Blocked)],
-      ['Allowed', s.counts.Allowed, 'shield', R.colors.Allowed, bins.map(b => b.Allowed)],
-      ['Unique sources', s.sources, 'sources', '#bb9aff', sourceBins.map(set => set.size)]
+      ['Total events', s.total, 'activity', plotColors.Records, bins.map(b => b.total)],
+      ['Blocked', s.counts.Blocked, 'block', plotColors.Blocked, bins.map(b => b.Blocked)],
+      ['Allowed', s.counts.Allowed, 'shield', plotColors.Allowed, bins.map(b => b.Allowed)],
+      ['Unique sources', s.sources, 'sources', plotColors['Unique sources'], sourceBins.map(set => set.size)]
     ];
     $('metrics').innerHTML = metrics.map(([label, count, glyph, color, data], i) =>
       `<article class="card metric" style="--accent:${color}"><div class="metric-label">${icon(glyph)}${label}</div>
         <div><strong>${number(count)}</strong>${spark(data.filter((_, n) => n % 2 === 0 || data.length < 35), color, 'spark' + i)}</div></article>`).join('');
     $('legend').innerHTML = C.ACTIONS.filter(a => a !== 'Observed' || s.counts[a]).map(a =>
-      `<span><i class="dot" style="--accent:${R.colors[a]}"></i>${a}${a === 'Observed' ? ' ' + number(s.counts[a]) : ''}</span>`).join('');
+      `<span><i class="dot ${a.toLowerCase()}" style="--accent:${plotColors[a]}"></i>${a}${a === 'Observed' ? ' ' + number(s.counts[a]) : ''}</span>`).join('');
     const ports = s.ports.slice(0, 6);
     $('port-count').textContent = 'Events';
     $('ports').innerHTML = ports.map(([port, count]) => `<div class="port">
@@ -200,7 +203,7 @@
     for (let i = 0; i <= 4; i++) {
       const n = Math.round(i * ceiling / 4);
       svg += `<text x="${l - 10}" y="${y(n) + 4}" text-anchor="end">${number(n)}</text>
-        <path stroke="#2b3645" stroke-dasharray="3 4" d="M${l} ${y(n)}H${r}"/>`;
+        <path stroke="var(--line)" stroke-dasharray="3 4" d="M${l} ${y(n)}H${r}"/>`;
     }
     const nLabels = Math.min(bins.length, Math.max(2, Math.floor(width / 94)));
     for (let j = 0; j < nLabels; j++) {
@@ -212,11 +215,11 @@
     }
     for (const action of actions) {
       const path = line(bins.map((b, i) => [x(i), y(b[action])]));
-      const color = R.colors[action];
-      svg += gradient(action, color, .27) + (bins.length === 1 ?
+      const color = plotColors[action];
+      svg += gradient(action, color, .17) + (bins.length === 1 ?
         `<circle cx="${x(0)}" cy="${y(bins[0][action])}" r="4" fill="${color}"/>` :
         `<path d="${path}V${bottom}H${l}Z" fill="url(#${action})"/>
-        <path d="${path}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linejoin="round"/>`);
+        <path d="${path}" fill="none" stroke="${color}" stroke-width="2.1" stroke-linejoin="round" ${action === 'Allowed' ? 'stroke-dasharray="6 3"' : ''}/>`);
     }
     chart.innerHTML = svg + '<g id="guide"></g></svg>';
     chart.onpointermove = event => {
@@ -224,10 +227,10 @@
       const pos = event.clientX - chart.getBoundingClientRect().left;
       const i = Math.round(Math.max(0, Math.min(1, (pos - l) / (r - l))) * (bins.length - 1));
       const b = bins[i];
-      $('guide').innerHTML = `<path d="M${x(i)} ${top}V${bottom}" stroke="#8193a6" stroke-dasharray="3 3"/>` +
-        actions.map(a => `<circle cx="${x(i)}" cy="${y(b[a])}" r="4" fill="${R.colors[a]}" stroke="#141a20"/>`).join('');
+      $('guide').innerHTML = `<path d="M${x(i)} ${top}V${bottom}" stroke="var(--muted)" stroke-dasharray="3 3"/>` +
+        actions.map(a => `<circle cx="${x(i)}" cy="${y(b[a])}" r="4" fill="${plotColors[a]}" stroke="var(--card)"/>`).join('');
       tip.innerHTML = '<small>' + R.date(b.time) + '</small>' + actions.map(a =>
-        `<div><i class="dot" style="--accent:${R.colors[a]}"></i>${a}<b>${b[a]}</b></div>`).join('');
+        `<div><i class="dot ${a.toLowerCase()}" style="--accent:${plotColors[a]}"></i>${a}<b>${b[a]}</b></div>`).join('');
       tip.hidden = false;
       tip.style.left = Math.max(4, Math.min(width - tip.offsetWidth + 10, x(i) + 35)) + 'px';
       tip.style.top = '50px';
@@ -282,7 +285,8 @@
       includeMap.disabled ? 'No known source locations. Load a City database in Settings or try the demo.' :
         R.coverage(s) + '. Map exports include approximate regions and countries.';
     const scheme = palette();
-    const swatches = R.palettes[scheme];
+    const swatches = scheme === 'lcars' ? R.palettes[scheme] : plotColors;
+    $('report-title').parentElement.classList.toggle('lcars-summary', scheme === 'lcars');
     const preview = $('palette-preview');
     preview.className = scheme;
     preview.replaceChildren();
@@ -292,9 +296,12 @@
       tile.textContent = label;
       preview.append(tile);
     }
+    const printable = mode === 'html';
     $('palette-note').textContent = scheme === 'lcars' ?
-      'LCARS uses amber, coral, periwinkle and mauve. Best with Grafana’s dark theme. Only the exported file changes.' :
-      'Preview of the exported colors. Your Grafana theme stays unchanged.';
+      (printable ? 'LCARS (Alpha) uses a black background and colored rails in both modes.' :
+        'LCARS (Alpha) exports the panel colors. Select Dark in Grafana. The curved frame is exclusive to HTML.') :
+      (printable ? 'The report opens in your current appearance. You can switch modes inside the file.' :
+        'Match the sun or moon to your Grafana theme before exporting. Grafana controls the background.');
     $('report-title').textContent = live ? 'Live dashboard' : mode === 'html' ? 'Report summary' : 'Snapshot summary';
     const items = live ? [
       ['Source', 'Loki'], ['Stream', '{job="tsr"}'], ['Refresh', '1 minute'],
@@ -318,8 +325,8 @@
 
   $('download').onclick = () => {
     const mode = format(), html = mode === 'html';
-    const opts = { demo, include: included(), palette: palette() };
-    const body = html ? R.html(summary, opts) : JSON.stringify(mode === 'loki' ? R.lokiDashboard(opts.include, opts.palette) :
+    const opts = { demo, include: included(), palette: palette(), appearance: document.documentElement.dataset.theme };
+    const body = html ? R.html(summary, opts) : JSON.stringify(mode === 'loki' ? R.lokiDashboard(opts.include, opts.palette, opts.appearance) :
       R.snapshot(summary, opts), null, 2);
     const link = document.createElement('a');
     link.download = 'tsr-' + (mode === 'loki' ? 'loki' : (demo ? 'demo-' : '') + (html ? 'report' : 'snapshot')) +

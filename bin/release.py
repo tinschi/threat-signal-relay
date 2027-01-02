@@ -20,14 +20,14 @@ def offline_demo(version):
     sys.path.insert(0, str(ROOT))
     from reporter.simulation import simulate
     data = json.dumps(simulate(), separators=(",", ":")).replace("<", "\\u003c")
-    js = read("reporter/test.js") + f"""
+    js = read("src/theme.js") + read("reporter/test.js") + f"""
 const start = () => window.tsrTest.open({data}, false);
 document.querySelector('#show').addEventListener('click', start);
 start();
 """
     require("</script" not in js.lower(), "Unexpected script terminator")
     digest = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
-    css = read("reporter/console.css") + read("reporter/test.css")
+    css = read("src/theme.css") + read("reporter/console.css") + read("reporter/test.css")
     return f"""<!doctype html>
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <html lang="en"><meta charset="utf-8">
@@ -35,7 +35,7 @@ start();
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{digest}'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>ThreatSignalRelay {version} · Offline reporter examples</title>
 <style>{css} .intro{{max-width:640px;margin:12vh auto;padding:24px}} .intro p{{margin:20px auto}}</style>
-<main class="intro"><small>ThreatSignalRelay {version} · AGPL v3</small>
+<main class="intro"><div class="theme-switch" hidden></div> <small>ThreatSignalRelay {version} · AGPL v3</small>
 <h1>Reporter test mode</h1><p>Six synthetic incidents, no connections and no submissions.
 The source and license are in the project archive.</p>
 <button id="show" type="button">Explore scenarios →</button>

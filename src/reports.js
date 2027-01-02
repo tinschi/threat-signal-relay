@@ -4,15 +4,24 @@
   const { TYPES, ACTIONS, VERSION } = typeof module !== 'undefined' ? require('./core.js') : globalThis.TSRCore;
   const geo = typeof module !== 'undefined' ? require('./geo.js') : globalThis.TSRGeo;
   const world = typeof module !== 'undefined' ? require('./world.js') : globalThis.TSRWorld;
+  const styles = typeof module !== 'undefined' ? require('./reportstyle.js') : globalThis.TSRReportStyle;
   const maxCells = 300;
   const attribution = 'Geolocation data by MaxMind · https://www.maxmind.com';
   const palettes = {
-    standard: { Records: '#8caaff', Blocked: '#ff936f', Allowed: '#2ecfb6', Observed: '#88a7ff',
-      'Unique sources': '#bb9aff', map: '#ff9f43', breakdowns: ['#8caaff', '#2ecfb6', '#bb9aff'] },
+    standard: { Records: '#c2cecc', Blocked: '#ffac50', Allowed: '#71d578', Observed: '#b69be9',
+      'Unique sources': '#b69be9', map: '#ffac50', breakdowns: ['#c2cecc', '#71d578', '#b69be9'] },
     lcars: { Records: '#ffb346', Blocked: '#ff7766', Allowed: '#9999ff', Observed: '#cc99cc',
       'Unique sources': '#ffcc99', map: '#ffb346', breakdowns: ['#cc99cc', '#ffb346', '#9999ff'] }
   };
   const colors = palettes.standard;
+  const daylight = { Records: '#506663', Blocked: '#a64e07', Allowed: '#207235', Observed: '#7354a4',
+    'Unique sources': '#7354a4', map: '#c26208', breakdowns: ['#506663', '#207235', '#7354a4'] };
+
+  function fieldColors(palette, appearance) {
+    if (!Object.hasOwn(palettes, palette)) throw new Error('Unknown palette.');
+    return palette === 'standard' && appearance === 'light' ? daylight : palettes[palette];
+  }
+
   const sections = ['timeline', 'firewalls', 'ports', 'protocols'];
   const date = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
 
@@ -69,12 +78,12 @@
       firewalls: ranked(types), protocols: ranked(protocols), ports: ranked(ports).slice(0, 10) };
   }
 
-  function applyPalette(board, palette) {
-    if (!Object.hasOwn(palettes, palette)) throw new Error('Unknown palette.');
+  function applyPalette(board, palette, appearance) {
+    const theme = fieldColors(palette, appearance);
     const lcars = palette === 'lcars';
-    const theme = palettes[palette];
     if (lcars) {
-      board.title += ' · LCARS';
+      board.title += ' · LCARS (Alpha)';
+      board.description += ' LCARS (Alpha) is designed for the Grafana dark theme.';
       board.tags.push('LCARS');
     }
     const fixed = fixedColor => ({ mode: 'fixed', fixedColor });
@@ -137,16 +146,15 @@
       (totalCells > maxCells ? ' · top ' + maxCells + ' of ' + totalCells.toLocaleString('en-US') + ' cells shown' : '');
   }
 
-  function mapPanels(board, y, palette, live) {
-    if (!Object.hasOwn(palettes, palette)) throw new Error('Unknown palette.');
-    const style = { color: { fixed: palettes[palette].map }, opacity: 0.8,
+  function mapPanels(board, y, palette, live, appearance) {
+    const style = { color: { fixed: fieldColors(palette, appearance).map }, opacity: 0.8,
       size: { field: live ? 'Value' : 'Records', fixed: 6, min: 4, max: 18 },
       symbol: { mode: 'fixed', fixed: 'img/icons/marker/circle.svg' } };
     const map = panel(board, 'geomap', 'Tactical map · blocked events', 0, y, 16, 12, {
       view: { id: 'coords', lat: 22, lon: 0, zoom: 1.4 },
       controls: { showZoom: true, mouseWheelZoom: false }, tooltip: { mode: 'details' },
       basemap: { type: 'geojson', name: 'Countries', tooltip: false, config: {
-        src: 'public/maps/countries.geojson', rules: [], style: { color: { fixed: '#566b82' }, opacity: 0.46, lineWidth: 1 } } },
+        src: 'public/maps/countries.geojson', rules: [], style: { color: { fixed: palette === 'lcars' ? '#997da9' : '#74837b' }, opacity: 0.46, lineWidth: 1 } } },
       layers: [{ type: 'markers', name: 'Blocked events', tooltip: true,
         location: { mode: 'geohash', geohash: 'geohash' }, config: { style, showLegend: false } }]
     });
@@ -156,7 +164,7 @@
     return { map, countries };
   }
 
-  function snapshot(s, { demo = false, include = sections, palette = 'standard' } = {}) {
+  function snapshot(s, { demo = false, include = sections, palette = 'standard', appearance = 'dark' } = {}) {
     if (!s.total) throw new Error('No matching events to export.');
     const note = info(s, demo) + (include.includes('map') ? ' ' + coverage(s) + '. Approximate source locations. ' +
       (demo ? 'Fictional locations.' : attribution) : '');
@@ -172,7 +180,7 @@
     });
     let y = 8;
     if (include.includes('map')) {
-      const { map, countries } = mapPanels(board, y, palette, false);
+      const { map, countries } = mapPanels(board, y, palette, false, appearance);
       frame(map, ['geohash', 'Records'], ['string', 'number'], s.map.cells.map(p => [p.cell, p.count]));
       const top = s.map.countries;
       frame(countries, top.map(([code]) => geo.countryName(code)), top.map(() => 'number'), [top.map(([, n]) => n)]);
@@ -194,11 +202,11 @@
         { showHeader: true });
       frame(p, [title, 'Records'], ['string', 'number'], s[key].map(([label, value]) => [String(label), value]));
     });
-    return applyPalette(board, palette);
+    return applyPalette(board, palette, appearance);
   }
 
   // Live dashboards depend only on a stable, low-cardinality job label. No local UIDs.
-  function lokiDashboard(include = sections, palette = 'standard') {
+  function lokiDashboard(include = sections, palette = 'standard', appearance = 'dark') {
     const board = dashboard('ThreatSignalRelay · Firewall activity',
       'Live observations from the TSR JSONL stream. Counts are log records, not attacks.', 'now-6h', 'now');
     const ds = { type: 'loki', uid: '$' + '{DS_LOKI}' };
@@ -228,7 +236,7 @@
       y += 4;
     }
     if (include.includes('map')) {
-      const { map, countries } = mapPanels(board, y, palette, true);
+      const { map, countries } = mapPanels(board, y, palette, true, appearance);
       const blocked = selector + ' | action="Blocked"';
       const group = (key, regex, k) => 'topk(' + k + ', sum by (' + key + ') (count_over_time(' +
         blocked + ' | ' + key + '=~"' + regex + '" [$__range])))';
@@ -254,7 +262,7 @@
       query(panel(board, 'bargauge', title, w * i, y, w, 9, { orientation: 'horizontal', displayMode: 'basic' }),
         field === 'dport' ? 'topk(10, ' + q + ')' : q, '{{' + field + '}}');
     });
-    return applyPalette(board, palette);
+    return applyPalette(board, palette, appearance);
   }
 
   // The stream is for aggregate dashboards only; it cannot establish a source or a WAN flow.
@@ -286,48 +294,64 @@
       return `<circle cx="${x}" cy="${y}" r="${r}" data-codes="${codes.join(' ')}"><title>${escape(label)}</title></circle>`;
     }).join('');
     const height = cells.some(p => geo.center(p.cell).lat < -62) ? 540 : 468;
-    const water = palette === 'lcars' ? '#181520' : '#0c141e';
-    const land = palette === 'lcars' ? '#43354e' : '#2c4051';
+    const water = palette === 'lcars' ? '#000' : 'var(--sea, #121618)';
+    const land = palette === 'lcars' ? '#42344e' : 'var(--land, #3c4443)';
     return `<svg viewBox="0 0 1080 ${height}" role="img" aria-label="World map of approximate blocked source locations. ${coverage(s)}">
       <rect width="1080" height="540" fill="${water}"/>
-      <path d="M0 90H1080M0 180H1080M0 270H1080M0 360H1080M0 450H1080M180 0V540M360 0V540M540 0V540M720 0V540M900 0V540" stroke="#8595ae" stroke-opacity=".13" stroke-dasharray="3 5"/>
+      <path d="M0 90H1080M0 180H1080M0 270H1080M0 360H1080M0 450H1080M180 0V540M360 0V540M540 0V540M720 0V540M900 0V540" stroke="#89988d" stroke-opacity=".13" stroke-dasharray="3 5"/>
       <path d="${world}" transform="scale(.1)" fill="${land}" fill-rule="evenodd" stroke="${water}" stroke-width="9" stroke-linejoin="round"/>
-      <g fill="${palettes[palette].map}" fill-opacity=".77" stroke="#ffcc84" stroke-width=".8" stroke-opacity=".85">${points}</g></svg>`;
+      <g fill="${palette === 'lcars' ? palettes.lcars.map : 'var(--map-dot, #ffac50)'}" fill-opacity=".84" stroke="var(--map-edge, #ffcc84)" stroke-width=".8" stroke-opacity=".85">${points}</g></svg>`;
   }
 
   function printMap(s, palette, demo) {
-    const top = s.map.countries;
-    const rows = top.map(([code, n]) => '<tr><td>' + escape(geo.countryName(code)) + '</td><td>' + n + '</td></tr>').join('');
-    return '<section><h2>Tactical map · blocked events</h2><small>' + coverage(s) + '</small>' +
-      '<article style="align-items:center"><section style="flex:3;min-width:220px">' + mapSvg(s, palette) + '</section>' +
-      '<section><table><thead><tr><th>Top countries</th><th>Events</th></tr></thead><tbody>' +
-      rows + '</tbody></table></section></article><small>Approximate source locations · ' +
+    const rows = s.map.countries.map(([code, n]) => '<tr><td>' + escape(geo.countryName(code)) + '</td><td>' + n + '</td></tr>').join('');
+    return '<section id="map"><div class="bar"><h2>Tactical map · blocked events</h2><small>' + coverage(s) + '</small></div>' +
+      '<div class="locations"><div class="scope">' + mapSvg(s, palette) + '</div>' +
+      '<table><thead><tr><th>Top countries</th><th>Events</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div><small>Approximate source locations · ' +
       (demo ? 'Fictional demo locations' : attribution) + ' · Boundaries by Natural Earth</small></section>';
   }
 
-  function html(s, { demo = false, include = sections, palette = 'standard' } = {}) {
+  function html(s, { demo = false, include = sections, palette = 'standard', appearance = 'dark' } = {}) {
     if (!s.total) throw new Error('No matching events to export.');
-    const colors = palettes[palette];
     if (!Object.hasOwn(palettes, palette)) throw new Error('Unknown palette.');
+    const alpha = palette === 'lcars';
     const max = Math.max(...s.bins.map(b => b.total), 1);
     const cards = [['Records', s.total], ...ACTIONS.map(a => [a, s.counts[a]]), ['Unique sources', s.sources]];
+    const tone = name => 'var(--' + (name === 'Unique sources' ? 'sources' : name.toLowerCase()) + ')';
+    const numbers = cards.map(([k, v]) => '<div style="--tone:' + tone(k) + '">' + k +
+      '<strong>' + v.toLocaleString('en-US') + '</strong></div>').join('');
     const bars = s.bins.map(b => '<div title="' + date(b.time) + ' · ' + b.total + '">' +
-      ACTIONS.map(a => '<i style="height:' + (100 * b[a] / max) + '%;background:' + colors[a] + '"></i>').join('') + '</div>').join('');
+      ACTIONS.map(a => '<i style="height:' + (100 * b[a] / max) + '%;background:' + tone(a) + '"></i>').join('') + '</div>').join('');
+    const key = ACTIONS.map(a => '<span style="--tone:' + tone(a) + '">' + a + '</span>').join('');
     const tables = [['firewalls', 'Firewall type'], ['ports', 'Top destination ports'], ['protocols', 'Protocol']]
-      .filter(([key]) => include.includes(key)).map(([key, title]) =>
+      .filter(([id]) => include.includes(id)).map(([id, title]) =>
         '<section><h2>' + title + '</h2><table><thead><tr><th>Group</th><th>Records</th></tr></thead><tbody>' +
-        s[key].map(([k, v]) => '<tr><td>' + escape(k) + '</td><td>' + v + '</td></tr>').join('') +
+        s[id].map(([k, v]) => '<tr><td>' + escape(k) + '</td><td>' + v + '</td></tr>').join('') +
         '</tbody></table></section>').join('');
-    return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;">' +
-      '<title>TSR · Firewall report</title><style>*{box-sizing:border-box;print-color-adjust:exact}body{max-width:970px;margin:6vh auto;padding:24px;color:#162638;font:15px/1.6 system-ui}header{color:#087b6e;font-weight:700;border-bottom:3px solid;padding-bottom:10px}p,small,th{color:#526579}h1{font-size:34px;margin-bottom:0}h2{font-size:16px;margin-top:26px}main,article{display:flex;gap:14px;flex-wrap:wrap}main div{border-top:3px solid #cad7e2;background:#f2f6f9;padding:12px;flex:1}strong{display:block;font-size:26px}figure{height:140px;margin:0;display:flex;gap:2px;border-bottom:1px solid #936d62}figure div{flex:1;display:flex;flex-direction:column-reverse}section{flex:1;min-width:175px;break-inside:avoid}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:5px;border-bottom:1px solid #dfe5ec}td:last-child,th:last-child{text-align:right}footer{margin-top:30px;font-size:13px}</style>' +
-      (palette === 'lcars' ? '<style>header{background:#161421;color:#ffcc99;border-left:28px solid #ffb346;border-radius:20px 0 0 20px;padding:8px 18px}main div{border-top-width:7px;border-radius:10px 10px 2px 2px}</style>' : '') +
-      '<header>ThreatSignalRelay &nbsp; / &nbsp; ' + VERSION + '</header><h1>Firewall activity report</h1><p>' + escape(info(s, demo)) + '</p><main>' +
-      cards.map(([k, v]) => '<div style="border-color:' + (colors[k] || '#cad7e2') + '">' + k + '<strong>' + v.toLocaleString('en-US') + '</strong></div>').join('') +
-      '</main>' + (include.includes('map') ? printMap(s, palette, demo) : '') +
-      (include.includes('timeline') ? '<h2>Records by action</h2><figure>' + bars + '</figure><small>' +
-        date(s.bins[0].time) + ' · ' + s.step / 1000 + ' s per bar · peak ' + max + '</small>' : '') +
-      '<article>' + tables + '</article><footer>Observe. Correlate. Report. &nbsp; / &nbsp; Counts describe firewall decisions, not verified attacks.</footer></html>';
+    const timeline = include.includes('timeline') ? '<section id="activity"><div class="bar"><h2>Records by action</h2>' +
+      '<div class="key">' + key + '</div></div><figure>' + bars + '</figure><small>' +
+      date(s.bins[0].time) + ' · ' + s.step / 1000 + ' s per bar · peak ' + max + '</small></section>' : '';
+    const rail = alpha ? '<nav class="rail" aria-label="Report sections"><a href="#overview">Overview</a>' +
+      (include.includes('map') ? '<a href="#map">Map</a>' : '') + (timeline ? '<a href="#activity">Activity</a>' : '') +
+      (tables ? '<a href="#details">Details</a>' : '') + '<i aria-hidden="true"></i></nav>' : '';
+    // Keep reports script-free. The light/dark switch changes only this open document.
+    const light = appearance === 'light';
+    const controls = alpha ? '<div class="edition">LCARS (Alpha)</div>' :
+      '<fieldset class="controls" aria-label="Appearance">' +
+      '<label><input id="day" type="radio" name="theme"' + (light ? ' checked' : '') + '>Light</label>' +
+      '<label><input id="night" type="radio" name="theme"' + (light ? '' : ' checked') + '>Dark</label></fieldset>';
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;">' +
+      '<title>TSR · Firewall report' + (alpha ? ' · LCARS (Alpha)' : '') + '</title><style>' + styles(alpha) + '</style></head>' +
+      '<body class="' + palette + '"><div class="console"><header><div class="brand">ThreatSignal<span>Relay</span> <small>v' +
+      VERSION + '</small></div>' + controls + '</header><div class="summary"><div class="bar"><h1>Firewall activity report</h1>' +
+      (alpha ? '<div class="readout"><span>' + (demo ? 'Demo' : 'Local') + '</span><span>' + date(s.last).slice(11) + '</span></div>' : '') +
+      '</div><p>' + escape(info(s, demo)) + '</p></div></div><div class="deck">' + rail +
+      '<main id="overview"><div class="metrics">' + numbers + '</div>' +
+      (include.includes('map') ? printMap(s, palette, demo) : '') + timeline +
+      (tables ? '<div class="breakdowns" id="details">' + tables + '</div>' : '') +
+      '</main><footer><b>Observe. Correlate. Report.</b>Counts describe firewall decisions, not verified attacks.</footer></div></body></html>';
   }
 
   const api = { summarize, snapshot, html, record, lokiDashboard, sections, date, colors, palettes, mapSvg, coverage, attribution };

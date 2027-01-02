@@ -186,9 +186,34 @@ test('version file and application agree', () => {
   assert.equal(fs.readFileSync(path.resolve(__dirname, '../VERSION'), 'utf8').trim(), core.VERSION);
 });
 
+test('Appearance changes Grafana panel colors without changing data or queries', () => {
+  for (const generate of [appearance => reports.snapshot(stats, { appearance }),
+    appearance => reports.lokiDashboard(undefined, 'standard', appearance)]) {
+    const dark = generate('dark'), light = generate('light');
+    assert.deepEqual(dark.panels.map(p => p.targets), light.panels.map(p => p.targets));
+    for (const [board, blocked, allowed] of [[dark, '#ffac50', '#71d578'], [light, '#a64e07', '#207235']]) {
+      const color = key => board.panels.find(p => p.title === key).fieldConfig.defaults.color.fixedColor;
+      assert.equal(color('Blocked'), blocked);
+      assert.equal(color('Allowed'), allowed);
+    }
+  }
+});
+
+test('HTML reports have no scripts and the LCARS frame only links to included sections', () => {
+  const report = options => reports.html(stats, options);
+  const alpha = report({ palette: 'lcars', include: ['ports'] });
+  assert.equal(alpha, report({ palette: 'lcars', appearance: 'light', include: ['ports'] }));
+  assert.match(alpha, /LCARS \(Alpha\)/);
+  assert.match(alpha, /href="#details"/);
+  assert.doesNotMatch(alpha, /href="#(?:activity|map)"|<input/);
+  assert.match(report({ appearance: 'light' }), /id="day" type="radio" name="theme" checked/);
+  assert.doesNotMatch(alpha + report({}), /<script|https?:\/\//i);
+});
+
 test('LCARS affects presentation only, including live series and tables', () => {
   for (const generate of [palette => reports.snapshot(stats, { palette }), palette => reports.lokiDashboard(undefined, palette)]) {
     const standard = generate('standard'), lcars = generate('lcars');
+    assert.match(lcars.title, /LCARS \(Alpha\)$/);
     assert.ok(lcars.tags.includes('LCARS') && !standard.tags.includes('LCARS'));
     assert.deepEqual(lcars.panels.map(p => p.targets), standard.panels.map(p => p.targets));
     const stat = lcars.panels.find(p => p.title === 'Blocked');

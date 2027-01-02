@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.16 — 2027-01-02
+
+- Switch between light and dark views across TSR and try the black LCARS (Alpha) report.
+- Share the graphite, green and amber palette across the reporter, setup, handbook, offline tools and website. Follow the system until a mode is selected.
+- Add section links and curved rails to LCARS HTML reports. Standard HTML reports include a script-free appearance switch.
+- Update Grafana panel colors for snapshots and Loki. Grafana retains control of the dashboard background.
+
 ## 0.15 — 2027-01-02
 
 - Add step-by-step log connection guides in Setup, on the project site and in the offline archive.

@@ -2,7 +2,7 @@
 // Shared by the file-based browser app and the optional Node CLI.
 'use strict';
 (function () {
-  const VERSION = '0.15';
+  const VERSION = '0.16';
   const MAX_BYTES = 5 * 1024 * 1024;
   const MAX_LINES = 50000;
   const MAX_LINE = 8192;

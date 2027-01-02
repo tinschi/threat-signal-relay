@@ -30,6 +30,10 @@ const { chromium } = require('playwright');
       }
     }
     await page.click('#test-done');
+    await page.getByRole('button', { name: 'Light mode' }).click();
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+    await page.getByRole('button', { name: 'Dark mode' }).click();
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     await page.click('#show');
     assert.match(await page.innerText('#test-abuse'), /Categories 18, 22/);
     assert.deepEqual(errors, []);

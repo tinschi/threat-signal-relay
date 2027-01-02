@@ -10,19 +10,24 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\
 const dest = path.join(root, 'dist');
 const logo = 'data:image/svg+xml;base64,' + Buffer.from(read('src/mark.svg')).toString('base64');
 const hashes = [];
+function inlineScript(file) {
+  const script = read(file);
+  if (/<\/script/i.test(script)) throw new Error('Invalid script end marker.');
+  hashes.push("'sha256-" + createHash('sha256').update(script).digest('base64') + "'");
+  return '<script>' + script + '</script>';
+}
 let page = read('index.html')
   .replaceAll('src/mark.svg', logo)
+  .replace('<link rel="stylesheet" href="src/theme.css">', () => '<style>' + read('src/theme.css') + '</style>')
+  .replace('<script src="src/theme.js"></script>', () => inlineScript('src/theme.js'))
   .replace('<link rel="stylesheet" href="src/ui.css">', () => '<style>' + read('src/ui.css') + '</style>');
 // Move scripts after the markup because defer does not apply to inline scripts.
 const scripts = [];
 page = page.replace(/<script defer src="(src\/[a-z]+\.js)"><\/script>/g, (_, file) => {
-  const script = read(file);
-  if (/<\/script/i.test(script)) throw new Error('Invalid script end marker.');
-  hashes.push("'sha256-" + createHash('sha256').update(script).digest('base64') + "'");
-  scripts.push('<script>' + script + '</script>');
+  scripts.push(inlineScript(file));
   return '';
 });
-if (scripts.length !== 7) throw new Error('Unexpected script count.');
+if (scripts.length !== 8) throw new Error('Unexpected script count.');
 page = page.replace("script-src 'self'", () => 'script-src ' + hashes.join(' '))
   .replace('</body>', () => scripts.join('\n') + '\n</body>');
 if (/(src|href)="src\//.test(page)) throw new Error('Unresolved local asset.');

@@ -25,26 +25,26 @@
     const x = rand()*630-315, y = rand()*530-265;
     const distance = Math.hypot(x, y*1.14);
     c.globalAlpha = Math.min(1, Math.max(0, (316-distance)/48)) * rand();
-    dot(x,y,rand()*.95,'#79dabf');
+    dot(x,y,rand()*.95,'#72b27b');
   }
   c.globalAlpha = 1;
-  ring(0,0,247,247,0,'#36618355');
-  ring(0,0,219,219,0,'#378fa969');
+  ring(0,0,247,247,0,'#668e6955');
+  ring(0,0,219,219,0,'#64936a69');
   c.setLineDash([2,6]);
-  ring(0,0,264,264,0,'#3f7ea889');
+  ring(0,0,264,264,0,'#657f6389');
   c.setLineDash([]);
   for (let i=0; i<120; i++) {
     c.rotate(pi/60);
-    c.fillStyle = i%5 === 0 ? '#529cb895' : '#529cb843';
+    c.fillStyle = i%5 === 0 ? '#789b7995' : '#789b7943';
     c.fillRect(240,0,i%5 === 0 ? 8 : 3,1);
   }
-  ring(0,0,311,121,-.46,'#3b96aa70');
-  ring(0,0,300,142,.35,'#4084be50');
-  bloom(54,-46,269,'#0cbdcd52');
-  bloom(-70,24,235,'#245dff53');
+  ring(0,0,311,121,-.46,'#64976970');
+  ring(0,0,300,142,.35,'#b2905d66');
+  bloom(54,-46,269,'#56bf6542');
+  bloom(-70,24,235,'#a7863940');
 
   const ocean = c.createRadialGradient(62,-77,14,0,0,radius);
-  for (const [stop, color] of [[0,'#0b394a'],[.46,'#082337'],[.86,'#08172d'],[.965,'#0b2a46'],[1,'#195570']])
+  for (const [stop, color] of [[0,'#283c2b'],[.46,'#17261c'],[.86,'#121714'],[.965,'#1c3025'],[1,'#38603c']])
     ocean.addColorStop(stop,color);
   dot(0,0,radius,ocean);
   function point(lon,lat) {
@@ -63,7 +63,7 @@
     }
     c.stroke();
   }
-  c.strokeStyle='#5eabc13a'; c.lineWidth=.65;
+  c.strokeStyle='#98c4983a'; c.lineWidth=.65;
   for(let lon=-180;lon<180;lon+=15) meridian(-90,90,a=>point(lon,a));
   for(let lat=-75;lat<=75;lat+=15) meridian(-180,180,a=>point(a,lat));
   const mask = document.createElement('canvas');
@@ -79,11 +79,11 @@
       if(z<.045 || !land[(Math.floor((90-lat)*6)*2160+Math.floor((180+lon)*6))*4+3]) continue;
       const intensity=Math.min(1,Math.max(0,.52+(x-y)*.0022));
       c.globalAlpha = (.44+rand()*.54)*(.6+.4*z);
-      dot(x,y,.43+.92*Math.sqrt(z),'rgb('+[38+intensity*31,118+intensity*127,222-intensity*16].join(',')+')');
+      dot(x,y,.43+.92*Math.sqrt(z),'rgb('+[81+intensity*70,155+intensity*96,91+intensity*58].join(',')+')');
     }
   }
   c.globalAlpha=1;
-  ring(0,0,radius,radius,0,'#4fc7df8a',1.25);
+  ring(0,0,radius,radius,0,'#84c28c8a',1.25);
   const links=[
     [-73,41,-62,-201],[-46,-22,-185,88],[-6,34,-52,-58],[19,-32,102,92],
     [76,22,121,-123],[53,25,90,-84],[97,43,67,-253],[31,55,43,-156],
@@ -95,11 +95,11 @@
     ring(x,y,major?13:7,major?13:7,0,color+'99');
     if(major) ring(x,y,21,21,0,color+'60');
     dot(x,y,major?6:3.3,color);
-    dot(x,y,major?3.5:1.55,'#eefffc');
+    dot(x,y,major?3.5:1.55,'#f4fff1');
   }
   for(const [i,[lon,lat,cx,cy]] of links.entries()) {
     const [x,y]=point(lon,lat);
-    const color=i%3===0?'#62b6ff':'#55f9ce';
+    const color=i%3===0?'#ffb657':'#82e78a';
     c.lineWidth=1.3;
     c.strokeStyle=color+'d0'; c.shadowColor=color; c.shadowBlur=9;
     c.beginPath(); c.moveTo(x,y); c.quadraticCurveTo(cx,cy,hx,hy); c.stroke();
@@ -107,9 +107,9 @@
     const t=.1+.68*rand(), s=1-t;
     const px=x*s*s+2*s*t*cx+hx*t*t,py=y*s*s+2*s*t*cy+hy*t*t;
     bloom(px,py,8,color+'99');
-    dot(px,py,1.8,'#e2ffff');
+    dot(px,py,1.8,'#fff9ea');
     beacon(x,y,color);
   }
-  beacon(hx,hy,'#69ffda',true);
-  for(const [x,y] of [[236,-73],[-237,70],[123,214],[-137,-205]]) dot(x,y,2.25,'#64b1c8');
+  beacon(hx,hy,'#90ff96',true);
+  for(const [x,y] of [[236,-73],[-237,70],[123,214],[-137,-205]]) dot(x,y,2.25,'#92a894');
 })();

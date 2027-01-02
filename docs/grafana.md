@@ -1,10 +1,19 @@
 # Grafana reports
 
 Open **Reports** and choose a format. The **Standard** palette is the default.
-**LCARS** uses amber for totals, coral for blocked events, periwinkle for allowed
-events, mauve for observations and peach for source counts. Dark mode works best.
-The dashboard JSON carries the field colors. Importing it leaves your Grafana
-theme and other dashboards untouched.
+It uses amber for blocks and green for allowed events.
+**LCARS (Alpha)** uses amber for totals, coral for blocked events, periwinkle for
+allowed events, mauve for observations and peach for source counts.
+
+- **Grafana snapshot or Loki** — Both exports set panel colors. For Standard,
+  choose the sun or moon to match the target Grafana theme before exporting.
+  The CLI defaults to the dark palette. For LCARS (Alpha),
+  select **Dark** in [Grafana preferences](https://grafana.com/docs/grafana/latest/administration/organization-preferences/).
+  Grafana controls the page theme and panel layout. The JSON uses native panels.
+- **Printable report** — Standard HTML opens in the workspace mode and has an
+  independent light/dark switch. LCARS (Alpha) always opens on black with curved
+  rails and links to the selected sections on larger screens. Both work offline
+  without scripts. Enable background graphics when printing LCARS in color.
 
 ## Snapshot from a file or demo
 

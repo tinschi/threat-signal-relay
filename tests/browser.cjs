@@ -12,7 +12,7 @@ const { fixture: city } = require('./geo-fixture.cjs');
 async function run() {
   const browser = await chromium.launch({ executablePath: process.env.TSR_CHROME || undefined });
   try {
-    const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+    const page = await browser.newPage({ colorScheme: 'light', viewport: { width: 1360, height: 900 } });
     page.setDefaultTimeout(5000);
     const errors = [], external = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -30,6 +30,15 @@ async function run() {
     };
     const entry = process.argv[2] || path.resolve(__dirname, '../index.html');
     await page.goto(pathToFileURL(path.resolve(entry)).href);
+    const choose = theme => page.locator('.theme-switch button[value="' + theme + '"]').click();
+    const appearance = theme => page.waitForSelector('html[data-theme="' + theme + '"] .theme-switch [value="' + theme + '"][aria-pressed=true]');
+    await appearance('light');
+    await capture('standard-light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await appearance('dark');
+    await choose('light');
+    await page.reload();
+    await appearance('light');
     assert.match(await text('#metrics'), /2,037/);
     assert.ok(await page.locator('#map-view circle').count() > 25);
     await page.click('#zoom-in');
@@ -40,7 +49,37 @@ async function run() {
     assert.match(await text('#coverage'), /blocked events located/);
     await page.click('nav a[href="#reports"]');
     await page.check('#include-map');
-    assert.ok(JSON.parse(await download()).panels.some(p => p.type === 'geomap'));
+    const light = JSON.parse(await download());
+    assert.ok(light.panels.some(p => p.type === 'geomap'));
+    assert.equal(light.panels[3].fieldConfig.defaults.color.fixedColor, '#207235');
+    await page.check('[name="format"][value="html"]');
+    const report = await browser.newPage({ colorScheme: 'light', javaScriptEnabled: false });
+    await report.route('**/*', route => { external.push(route.request().url()); return route.abort(); });
+    await report.setContent(await download());
+    const background = () => report.locator('body').evaluate(el => getComputedStyle(el).backgroundColor);
+    assert.equal(await background(), 'rgb(239, 241, 239)');
+    await report.check('#night');
+    assert.equal(await background(), 'rgb(19, 21, 22)');
+    await page.check('[name="palette"][value="lcars"]');
+    await capture('lcars-light');
+    assert.equal(await page.locator('.lcars-summary').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(0, 0, 0)');
+    const alpha = await download();
+    await choose('dark');
+    assert.equal(await download(), alpha);
+    await report.setContent(alpha);
+    assert.equal(await background(), 'rgb(0, 0, 0)');
+    assert.equal(await report.locator('.rail a').count(), 4);
+    for (const width of [1440, 900, 720, 390, 320]) {
+      await report.setViewportSize({ width, height: 920 });
+      assert.ok(await report.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'LCARS overflow at ' + width);
+    }
+    if (process.env.TSR_CAPTURE) await report.screenshot({path: path.join(process.env.TSR_CAPTURE, 'lcars-phone.png')});
+    await report.close();
+    await page.check('[name="palette"][value="standard"]');
+    await page.check('[name="format"][value="snapshot"]');
+    const dark = JSON.parse(await download());
+    assert.equal(dark.panels[3].fieldConfig.defaults.color.fixedColor, '#71d578');
+    assert.deepEqual(light.panels.map(p => p.targets), dark.panels.map(p => p.targets));
     await page.uncheck('#include-map');
     await page.click('nav a[href="#overview"]');
     await page.locator('#chart').hover();
@@ -155,7 +194,7 @@ async function run() {
     await page.click('#demo-data');
     await page.click('nav a[href="#overview"]');
     await page.waitForSelector('#chart svg');
-    for (const width of [1440, 1024, 800, 390, 320]) {
+    for (const width of [1440, 1141, 1041, 1024, 941, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       for (const name of ['overview', 'reports', 'events', 'settings']) {
         await page.click('nav a[href="#' + name + '"]');
@@ -163,6 +202,14 @@ async function run() {
         assert.equal(await page.locator('body').evaluate(body => body.scrollWidth <= innerWidth), true, name + ' overflows at ' + width);
       }
     }
+    // A blocked storage API must leave a working session-only switch.
+    await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Unavailable', 'SecurityError'); }
+    }));
+    await page.reload();
+    await appearance('dark');
+    await choose('light');
+    await appearance('light');
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log('Passed: file:// UI, filters, profile persistence, imports, masking, three exports, responsive layout, no outbound requests.');

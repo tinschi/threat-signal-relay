@@ -34,7 +34,7 @@ async function run() {
       assert.equal((await fetch(host + '/' + resource)).status, 404);
     }
     browser = await chromium.launch({ executablePath: process.env.TSR_CHROME || undefined });
-    const page = await browser.newPage({ viewport: { width: 1370, height: 980 } });
+    const page = await browser.newPage({ colorScheme: 'dark', viewport: { width: 1370, height: 980 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/*', route => {
@@ -44,12 +44,18 @@ async function run() {
     });
     await page.goto(host);
     await page.getByText('Setup required').waitFor();
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
     assert.equal(await page.getByText('Preview', { exact: true }).count(), 2);
     if (process.env.TSR_CAPTURE) await page.screenshot({path: path.join(process.env.TSR_CAPTURE, 'reporter.png')});
     await exerciseExamples(page, host);
+    await page.getByRole('button', { name: 'Light mode' }).click();
     await page.click('#start');
     await page.waitForSelector('#unlock');
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
     await page.fill('#code', 'invalid');
+    await page.getByRole('button', { name: 'Dark mode' }).click();
+    assert.equal(await page.inputValue('#code'), 'invalid');
+    assert.deepEqual(await page.evaluate(() => Object.entries(localStorage)), [['tsr.appearance', 'dark']]);
     await page.click('#enter');
     await page.getByText(/expired or invalid/).waitFor();
     if (directory) await exerciseWizard(page, host, directory);
@@ -86,8 +92,10 @@ async function run() {
     assert.ok(await page.locator('#health-list').isVisible() || await page.locator('#health[open]').isVisible());
     assert.match(await page.innerText('#monitor-help'), /local\/inside\/monitor/);
     assert.equal((await fetch(host + '/metrics')).status, 200);
+    await page.getByRole('button', { name: 'Light mode' }).click();
     await page.click('a[href="/tools/#overview"]');
     await page.locator('#map-view circle').first().waitFor();
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
     assert.deepEqual(errors, []);
     console.log('Reporter starts unconfigured. Both previews, protected paths, local controls and tactical tools passed.');
   } finally {
@@ -357,7 +365,11 @@ async function exerciseWizard(page, host, directory) {
     assert.ok(!page.url().includes('#'));
     assert.equal(await page.inputValue('#code'), '');
     assert.equal(await page.locator('#access').isVisible(), false);
-    await page.screenshot({path: path.join(__dirname, '../dist/pages/setup.png'), fullPage:true});
+    for (const mode of ['light', 'dark']) {
+      await page.click('.theme-switch button[value="' + mode + '"]');
+      const file = mode === 'light' ? 'setup-light.png' : 'setup.png';
+      await page.screenshot({path: path.join(__dirname, '../dist/pages', file), fullPage:true, animations:'disabled'});
+    }
   }
   await page.fill('#wan_interface', '');
   await page.click('#folder-apply');

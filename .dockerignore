@@ -7,6 +7,7 @@ src/*
 !src/*.js
 !src/mark.svg
 !src/ui.css
+!src/theme.css
 !reporter/
 reporter/*
 !reporter/*.py

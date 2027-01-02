@@ -16,7 +16,7 @@ const help = [
   'node bin/tsr.js --firewall TYPE [--input PATH] [--offset +00:00] [--format grafana|html|jsonl]',
   'node bin/tsr.js --format loki [--palette lcars] [--map] [--reporter]',
   'Use --map for demo or Loki panels. For local inputs, --mmdb PATH enables maps or coarse JSONL fields.',
-  'Dashboard and HTML exports support --palette standard (default) or --palette lcars.',
+  'Dashboard and HTML exports support --palette standard (default) or --palette lcars for LCARS (Alpha).',
   '',
   'TYPE: pfsense, opnsense, fortigate, ufw. Use UTC offsets such as --offset=-04:00.',
   'Input defaults to UTF-8 stdin. Output defaults to a Grafana snapshot on stdout.',

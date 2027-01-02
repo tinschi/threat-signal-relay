@@ -44,13 +44,14 @@ function render() {
   });
   put('index.html', page);
   const manual = read('reporter/log-guide.html')
+    .replaceAll('../src/theme.', 'theme.')
     .replace('class="brand" href="#start"', 'class="brand" href="./"')
     .replace('</head>', '  <link rel="canonical" href="' + base + 'log-guide.html">\n</head>');
   put('log-guide.html', manual);
   const pages = [base, base + 'log-guide.html'].map(url => '<url><loc>' + url + '</loc></url>').join('');
   put('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + pages + '</urlset>\n');
   put('.nojekyll', '');
-  for (const file of ['site/site.css','site/site.js','site/globe.js','src/world.js','src/mark.svg',
+  for (const file of ['site/site.css','site/site.js','site/globe.js','src/theme.js','src/theme.css','src/world.js','src/mark.svg',
                       'reporter/log-guide.css','reporter/log-guide.js','LICENSE']) {
     put(path.basename(file),read(file));
   }
@@ -73,7 +74,7 @@ async function capture() {
   fs.writeFileSync(path.join(root,lcars),run(process.execPath,'bin/tsr.js','--demo','--format','html','--palette','lcars','--map'));
   const browser = await chromium.launch({executablePath:process.env.TSR_CHROME || undefined});
   try {
-    const page = await browser.newPage({viewport:{width:1440,height:940},locale:'en-US',timezoneId:'UTC'});
+    const page = await browser.newPage({colorScheme:'dark',viewport:{width:1440,height:940},locale:'en-US',timezoneId:'UTC'});
     page.setDefaultTimeout(7500);
     const problems=[];
     page.on('pageerror', e=>problems.push(e.message));
@@ -81,18 +82,24 @@ async function capture() {
     await page.route(/^https?:/, route => {problems.push('Unexpected request');return route.abort();});
     const open = file => page.goto(pathToFileURL(path.join(root,file)).href);
     const shot = name => page.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
+    const both = async name => {
+      await shot(name);
+      await page.getByRole('button',{name:'Light mode'}).click();
+      await shot(name+'-light');
+      await page.getByRole('button',{name:'Dark mode'}).click();
+    };
     await open(offline);
     assert.match(await page.innerText('#metrics'), /2,037/);
     await page.locator('#map-view circle').first().waitFor();
     const height = await page.locator('#geo-panels').evaluate(e=>Math.ceil(e.getBoundingClientRect().bottom+22));
     await page.setViewportSize({width:1440,height});
-    await shot('overview');
+    await both('overview');
     await page.setViewportSize({width:1440,height:940});
     await page.click('nav a[href="#reports"]');
     await page.check('[name="palette"][value="lcars"]');
     await page.check('#include-map');
-    await page.getByText('LCARS',{exact:true}).first().waitFor();
-    await shot('builder');
+    await page.getByText('LCARS (Alpha)',{exact:true}).first().waitFor();
+    await both('builder');
     await open(lcars);
     assert.match(await page.innerText('body'), /2,037/);
     await shot('lcars');

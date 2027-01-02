@@ -3,15 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light dark">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Overview · ThreatSignalRelay</title>
   <link rel="icon" href="src/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="src/theme.css">
+  <script src="src/theme.js"></script>
   <link rel="stylesheet" href="src/ui.css">
   <script defer src="src/core.js"></script>
   <script defer src="src/world.js"></script>
   <script defer src="src/geo.js"></script>
   <script defer src="src/demo.js"></script>
+  <script defer src="src/reportstyle.js"></script>
   <script defer src="src/reports.js"></script>
   <script defer src="src/map.js"></script>
   <script defer src="src/app.js"></script>
@@ -31,6 +34,7 @@
       <div class="status">
         <span data-icon="shield" class="local">Local only</span>
         <button id="data-menu" class="badge" title="Manage the current dataset"></button>
+        <div class="theme-switch" hidden></div>
       </div>
     </div>
   </header>
@@ -132,7 +136,7 @@
         <fieldset id="palettes" class="palettes">
           <legend class="sr">Select report colors</legend>
           <label><input type="radio" name="palette" value="standard" checked>Standard</label>
-          <label><input type="radio" name="palette" value="lcars">LCARS</label>
+          <label><input type="radio" name="palette" value="lcars">LCARS (Alpha)</label>
         </fieldset>
         <div id="palette-preview" aria-label="Report color preview"></div>
         <p id="palette-note"></p>
@@ -183,7 +187,7 @@
       </article>
       <div class="two-col">
         <article class="card pad"><h2>Data handling</h2>
-          <p>Only saved profile settings persist in this browser. Use neutral names. Imported records stay in memory until you clear them or reload the page.</p>
+          <p>Saved profiles and your color scheme can persist in this browser. Use neutral names. Imported records stay in memory until you clear them or reload the page.</p>
           <p>For times without a zone, enter the firewall’s offset as ±HH:MM. Yearless records use the file date or import time to infer the year. Missing timestamps use import time.</p>
           <button class="quiet" id="manage-data" data-icon="layers">Manage data</button>
         </article>

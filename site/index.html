@@ -4,7 +4,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#070e19">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#131516">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
   <title>ThreatSignalRelay · Self-hosted AbuseIPDB and DShield reporter</title>
@@ -17,6 +18,8 @@
   <meta property="og:image" content="{{BASE}}preview.png">
   <meta property="og:image:alt" content="ThreatSignalRelay and an illustrated globe of connected signals">
   <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="theme.css">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="site.css">
   <script defer src="world.js"></script>
   <script defer src="globe.js"></script>
@@ -31,6 +34,7 @@
     <a href="#demo">Interactive demo</a><a href="#setup">Setup</a><a href="#screens">Screenshots</a><a href="#faq">FAQ</a><a href="#downloads">Downloads</a>
   </nav>
   <a class="github" href="{{REPO}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8v8m12-8v2a2 2 0 0 1-2 2h-6a4 4 0 0 0-4 4"/><circle cx="6" cy="5" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="6" cy="19" r="3"/></svg>GitHub<span aria-hidden="true">↗</span></a>
+  <div class="theme-switch" hidden></div>
   <button class="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
 </div></header>
 <main id="main">
@@ -126,7 +130,7 @@
       <button value="setup" aria-pressed="false">Setup</button>
       <button value="overview" aria-pressed="true">Overview</button>
       <button value="builder" aria-pressed="false">Grafana export</button>
-      <button value="lcars" aria-pressed="false">LCARS report</button>
+      <button value="lcars" aria-pressed="false">LCARS (Alpha)</button>
     </div>
     <figure>
       <a id="zoom" href="overview.png" target="_blank" rel="noopener" aria-label="Open full-size screenshot in a new tab"><img src="overview.png" id="shot" loading="lazy" alt="Offline dashboard with sample firewall records and a geographic map" width="1440" height="940"></a>

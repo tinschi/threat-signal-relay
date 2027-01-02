@@ -10,7 +10,7 @@
 [![Automated tests](https://github.com/tinschi/threat-signal-relay/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/tinschi/threat-signal-relay/actions/workflows/checks.yml)
 [Interactive demo](https://tinschi.github.io/threat-signal-relay/#demo) · [Releases](https://github.com/tinschi/threat-signal-relay/releases) · [Test history](docs/validation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-**ThreatSignalRelay (TSR) 0.15** is a self-hosted, open-source firewall and
+**ThreatSignalRelay (TSR) 0.16** is a self-hosted, open-source firewall and
 honeypot reporter for **AbuseIPDB** and **SANS DShield**. It runs with Docker
 Compose. Send eligible inbound blocks from pfSense or compatible OPNsense
 logs to DShield. For AbuseIPDB, TSR checks Zeek TCP connections against
@@ -179,8 +179,12 @@ No live provider submission is part of the test suite.
 4. Choose **Import logs**. Select the matching profile, then open a UTF-8 log
    file or paste one record per line. **Use sample** lets you try a profile
    before loading local data.
-5. In **Reports**, pick an output, choose **Standard** or **LCARS**, select
+5. In **Reports**, pick an output, choose **Standard** or **LCARS (Alpha)**, select
    the sections you want and download the file. See the [Grafana guide](docs/grafana.md).
+
+Use the sun and moon buttons in the header to change appearance. TSR follows
+your system until you choose a mode. Standard HTML reports open in that mode.
+LCARS (Alpha) reports use a black background. For Grafana, select its dark theme.
 
 The first successful local import replaces the demo. Later imports append to
 the same session, so you can compare different firewalls. Invalid imports leave
@@ -235,8 +239,9 @@ The console shows aggregate results without source addresses. The offline
 workspace and the Node CLI have no connection to the submission queue.
 
 The browser holds event rows in memory and masks imported IPs by default.
-Masking is a display option. Saved profiles use browser local storage where
-available. Choose neutral profile names. Clear the session after use and
+Masking is a display option. Saved profiles and appearance preferences use
+local storage where available. Each site or port has its own preference.
+Choose neutral profile names. Clear the session after use and
 remove saved profiles through browser site settings if needed.
 Downloads persist wherever you save them. Static reports include counts,
 ports, UTC times and optionally coarse source locations, which can still disclose activity patterns. Review them

@@ -50,7 +50,7 @@ Enable **Reports → Map and countries** to include the map. The Grafana
 [Geomap](https://grafana.com/docs/grafana/latest/visualizations/panels-visualizations/visualizations/geomap/)
 uses Grafana's own `public/maps/countries.geojson` and markers. An administrator
 can override the base layer. Check your instance's tile policy before use.
-The standard and LCARS palettes apply to the exported maps.
+The Standard and LCARS (Alpha) palettes apply to the exported maps.
 
 ```sh
 node bin/tsr.js --demo --map --palette lcars > ../demo-map.json

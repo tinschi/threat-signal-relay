@@ -22,12 +22,14 @@ from .wizard import Problem, Wizard
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": "reporter/index.html", "/console.css": "reporter/console.css", "/console.js": "reporter/console.js",
+          "/src/theme.css": "src/theme.css", "/src/theme.js": "src/theme.js",
           "/test.css": "reporter/test.css", "/test.js": "reporter/test.js",
           "/setup/": "reporter/wizard.html", "/setup/wizard.css": "reporter/wizard.css", "/setup/wizard.js": "reporter/wizard.js",
           "/setup/log-guide.html": "reporter/log-guide.html", "/setup/log-guide.css": "reporter/log-guide.css",
           "/setup/log-guide.js": "reporter/log-guide.js",
           "/tools/": "index.html", "/LICENSE": "LICENSE"}
-for filename in ("app.js", "core.js", "demo.js", "geo.js", "map.js", "reports.js", "world.js", "mark.svg", "ui.css"):
+for filename in ("app.js", "core.js", "demo.js", "geo.js", "map.js", "reports.js", "reportstyle.js",
+                 "world.js", "mark.svg", "ui.css", "theme.css", "theme.js"):
     ASSETS["/tools/src/" + filename] = "src/" + filename
 MIME = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
 status = {"state": "starting"}
