@@ -3,6 +3,7 @@
 """Optional interactive GeoLite2 City download. The dashboard needs no credentials."""
 import base64
 import getpass
+import gzip
 import io
 import os
 from pathlib import Path
@@ -17,6 +18,44 @@ URL = "https://download.maxmind.com/geoip/databases/GeoLite2-City/download?suffi
 STORAGE = "mm-prod-geoip-databases.a2649acb697e2c09b632799562c076f2.r2.cloudflarestorage.com"
 NAME = "GeoLite2-City.mmdb"
 LIMIT = 192 * 1024 * 1024
+EXPANDED_LIMIT = LIMIT + 2 * 1024 * 1024
+
+
+class BoundedArchive:
+    """Count all expanded bytes, including skipped members and trailing data."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.remaining = EXPANDED_LIMIT
+
+    def read(self, size):
+        chunk = self.stream.read(min(size, self.remaining + 1))
+        self.remaining -= len(chunk)
+        if self.remaining < 0:
+            raise ValueError("Expanded archive too large")
+        return chunk
+
+
+def city_file(payload):
+    data = None
+    with gzip.GzipFile(fileobj=io.BytesIO(payload)) as gz:
+        bounded = BoundedArchive(gz)
+        with tarfile.open(fileobj=bounded, mode="r|") as archive:
+            for index, member in enumerate(archive):
+                if index >= 128:
+                    raise ValueError("Too many archive members")
+                if not member.isfile() or not re.fullmatch(r"GeoLite2-City_[0-9]{8}/GeoLite2-City\.mmdb", member.name):
+                    continue
+                if data is not None or not 0 < member.size <= LIMIT or member.issparse():
+                    raise ValueError("Expected one regular City database")
+                data = archive.extractfile(member).read(LIMIT + 1)
+                if (len(data) != member.size or b"\xab\xcd\xefMaxMind.com" not in data[-131072:]
+                        or b"GeoLite2-City" not in data[-131072:]):
+                    raise ValueError("Invalid City file")
+        while bounded.read(65536):
+            pass
+    if data is None:
+        raise ValueError("Missing City file")
+    return data
 
 
 class DownloadRedirect(HTTPRedirectHandler):
@@ -38,27 +77,21 @@ def download(account, license_key, directory, opener=None):
         payload = response.read(LIMIT + 1)
     if len(payload) > LIMIT:
         raise ValueError("Archive too large")
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r|gz") as archive:
-        for member in archive:
-            if not member.isfile() or not re.fullmatch(r"GeoLite2-City_[0-9]{8}/GeoLite2-City\.mmdb", member.name):
-                continue
-            if not 0 < member.size <= LIMIT:
-                raise ValueError("Invalid database size")
-            data = archive.extractfile(member).read(LIMIT + 1)
-            if len(data) != member.size or b"\xab\xcd\xefMaxMind.com" not in data[-131072:] or b"GeoLite2-City" not in data[-131072:]:
-                raise ValueError("Invalid City file")
-            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            out = directory / NAME
-            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temp:
-                tmp = Path(temp.name)
-                try:
-                    temp.write(data)
-                    temp.close()
-                    os.replace(tmp, out)
-                finally:
-                    tmp.unlink(missing_ok=True)
-            return out
-    raise ValueError("Missing City file")
+    try:
+        data = city_file(payload)
+    except (gzip.BadGzipFile, EOFError) as exc:
+        raise tarfile.ReadError("Invalid compressed archive") from exc
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    out = directory / NAME
+    temp = tempfile.NamedTemporaryFile(dir=directory, delete=False)
+    tmp = Path(temp.name)
+    try:
+        with temp:
+            temp.write(data)
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return out
 
 
 def main():

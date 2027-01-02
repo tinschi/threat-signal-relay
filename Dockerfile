@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-FROM python:3.13-slim-bookworm
+FROM python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7
 WORKDIR /opt/tsr
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TSR_BIND=all TSR_STATE=/var/lib/tsr TSR_INPUT=/var/lib/tsr-input
 ENV TSR_INTEL=/intel TSR_CONTEXT=/context TSR_MONITOR=/monitor

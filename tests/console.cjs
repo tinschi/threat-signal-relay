@@ -205,8 +205,16 @@ async function exerciseWizard(page, host, directory) {
     '  print(json.dumps(dict(labels=BASE.streams()[kind], time_ns=t, line=line)),file=f)'
   ].join('\n'));
   await page.click('#guide-retry');
+  await page.locator('.suggestion').first().waitFor();
+  for (const id of ['filter_app', 'zeek_app', 'alert_app']) {
+    await page.locator('#' + id).evaluate(input => {input.value = '';});
+  }
   await page.locator('.suggestion').filter({ hasText: /^Firewall ·/ }).click();
   await page.locator('.suggestion').filter({ hasText: 'Zeek' }).click();
+  await page.locator('.suggestion').filter({ hasText: 'Suricata' }).click();
+  assert.equal(await page.inputValue('#filter_app'), 'filterlog');
+  assert.equal(await page.inputValue('#zeek_app'), 'zeek_conn');
+  assert.equal(await page.inputValue('#alert_app'), 'suricata');
   assert.equal(await page.inputValue('#wan_interface'), 'outside');
   assert.equal(await page.inputValue('#zeek_node'), 'capture');
   await screenshot('wizard-input');
@@ -283,6 +291,8 @@ async function exerciseWizard(page, host, directory) {
   assert.deepEqual(await page.locator('#counters b').allTextContents(), ['3','1','0','0']);
   await page.locator('#inspector summary').first().click();
   assert.match(await page.innerText('#inspector'), /Held[\s\S]*Context only[\s\S]*100\/100[\s\S]*Below distinct port threshold/);
+  assert.doesNotMatch(await page.innerText('#inspector'), /Verified WAN target|Eligible for AbuseIPDB/);
+  assert.equal(await page.locator('#inspector p.held').count(), 1);
   await screenshot('wizard-threshold');
   await page.click('#back');
   await page.fill('#scan_ports', '1');

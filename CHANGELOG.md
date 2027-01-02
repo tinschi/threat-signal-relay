@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.20 — 2027-01-02
+
+- Show why each finding is held in the evidence inspector and copy application labels with source suggestions.
+- Check the total expanded GeoLite2 download, reject non-regular release entries and rebuild archive permissions from Git.
+- Pin the multi-platform Python base image and check browser dependency integrity with a locked test install.
+
 ## 0.19 — 2027-01-02
 
 - Restrict console access by socket peer as well as local host name. Use a dedicated Docker bridge and keep loopback publishing.

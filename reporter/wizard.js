@@ -309,6 +309,8 @@
 
   function choose(row) {
     const source = row.kind === 'flow' ? 'zeek' : row.kind === 'auth' ? 'auth' : 'firewall';
+    const application = {packet: 'filter_app', wan: 'wan_app', alert: 'alert_app', flow: 'zeek_app', auth: 'auth_app'};
+    $(application[row.kind]).value = row.app;
     $(source + '_host').value = row.host;
     $(source + '_job').value = row.job;
     if (row.facility) $('facility').value = row.facility;
@@ -433,11 +435,17 @@
       if (notes.length) card.append(el('p', 'Context only · ' + notes.join(' · '), 'intel'));
       for (const row of findings) {
         const ports = row.ports + (row.ports === 1 ? ' port' : ' ports');
-        card.append(el('b', row.kind + ' · ' + ports + ' · ' + row.hits + (row.hits === 1 ? ' event' : ' events')));
-        card.append(el('p', row.reason || 'Evidence qualifies for AbuseIPDB · ' +
-          (row.categories.length > 1 ? 'Categories ' : 'Category ') + row.categories.join(', ')));
-        card.append(el('p', 'Verified WAN target and Zeek TCP handshake'));
+        const state = row.reason ? 'held' : 'eligible';
+        card.append(el('b', row.kind + ' · ' + ports + ' · ' + row.hits + (row.hits === 1 ? ' event' : ' events'), state));
+        if (row.reason) {
+          card.append(el('p', 'Held · ' + row.reason, 'held'));
+        } else {
+          card.append(el('p', 'Eligible for AbuseIPDB before delivery limits · ' +
+            (row.categories.length > 1 ? 'Categories ' : 'Category ') + row.categories.join(', ')));
+          card.append(el('p', 'Verified WAN target and Zeek TCP handshake'));
+        }
         const events = el('ul');
+        events.className = state;
         for (const e of row.events) events.append(el('li', e.time + ' · TCP ' + e.port + ' · ' + e.label));
         if (row.events.length < row.hits) events.append(el('li', (row.hits - row.events.length) + ' additional events'));
         card.append(events);

@@ -28,7 +28,9 @@ jobs:
           python3 bin/release.py
       - name: Prepare disposable browser tests
         run: |
-          npm install --prefix "$RUNNER_TEMP/tsr-tests" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          mkdir -p "$RUNNER_TEMP/tsr-tests"
+          cp tests/browser-deps/package*.json "$RUNNER_TEMP/tsr-tests/"
+          npm ci --prefix "$RUNNER_TEMP/tsr-tests" --no-audit --no-fund --ignore-scripts
           echo "NODE_PATH=$RUNNER_TEMP/tsr-tests/node_modules" >> "$GITHUB_ENV"
           echo "TSR_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Exercise local imports and downloads

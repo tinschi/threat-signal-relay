@@ -1,18 +1,33 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import gzip
 import io
 from pathlib import Path
 import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.request import Request
+from zipfile import ZipFile, ZipInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
 import geoip
+import release
 
 
 class CityUpdate(unittest.TestCase):
+    def test_release_checks_git_modes_and_zip_attributes_independently(self):
+        path = ZipInfo("root/item")
+        with ZipFile(io.BytesIO(), "w") as archive:
+            archive.writestr(path, b"example")
+            tree = b"100644 blob abc\titem\0"
+            self.assertEqual(len(release.archive_entries(archive, "root/", tree)[0]), 1)
+            with self.assertRaises(ValueError):
+                release.archive_entries(archive, "root/", tree.replace(b"100644", b"120000"))
+            path.external_attr = 0o120777 << 16
+            with self.assertRaises(ValueError):
+                release.archive_entries(archive, "root/", tree)
+
     def test_only_the_expected_host_receives_auth(self):
         req = Request(geoip.URL, headers={"Authorization": "Basic example"})
         redirect = geoip.DownloadRedirect().redirect_request
@@ -36,6 +51,10 @@ class CityUpdate(unittest.TestCase):
             out = geoip.download("123", "example-only", Path(root), opener)
             self.assertEqual(out.read_bytes(), data)
             self.assertEqual(len(list(Path(root).iterdir())), 1)
+            with patch.object(geoip, "EXPANDED_LIMIT", 12288), self.assertRaisesRegex(ValueError, "Expanded"):
+                opener.open.return_value = io.BytesIO(buf.getvalue() + gzip.compress(b"x" * 16384))
+                geoip.download("123", "example-only", Path(root), opener)
+            self.assertEqual(out.read_bytes(), data)
             opener.open.return_value = io.BytesIO(b"bad")
             with self.assertRaises(tarfile.TarError):
                 geoip.download("123", "example-only", Path(root), opener)

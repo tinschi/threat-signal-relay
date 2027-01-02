@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -85,6 +86,25 @@ def notes(tag, run_id, archived=False):
             "Tests use synthetic data. Live provider acceptance has not been verified.\n")
 
 
+def archive_entries(source, prefix, tree):
+    """Validate Git modes and archive paths before copying any file."""
+    modes = {}
+    for row in tree.split(b"\0"):
+        if not row:
+            continue
+        meta, raw = row.split(b"\t", 1)
+        mode, kind, _ = meta.split()
+        require(kind == b"blob" and mode in (b"100644", b"100755"), "Only regular files may be released")
+        name = raw.decode("utf-8")
+        require("\\" not in name and not set(name.split("/")) & {"", ".", ".."}, "Unsafe archive path")
+        modes[prefix + name] = int(mode, 8)
+    entries = [item for item in source.infolist() if not item.is_dir()]
+    require(len(entries) == len(modes) and {e.filename for e in entries} == modes.keys(), "Archive mismatch")
+    for item in entries:
+        require(stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG), "Unexpected archive member")
+    return entries, modes
+
+
 def build():
     version = read("VERSION").strip()
     tag = "v" + version
@@ -106,13 +126,15 @@ def build():
     bundle = OUT / (name + ".zip")
     archive = run("git", "-c", "core.autocrlf=input", "archive", "--format=zip", "--prefix=" + name + "/", "HEAD")
     with ZipFile(io.BytesIO(archive)) as source, ZipFile(bundle, "w", compression=ZIP_DEFLATED) as output:
-        tracked = {name + "/" + s for s in run("git", "ls-tree", "-r", "--name-only", "HEAD").decode().splitlines()}
-        require({f.filename for f in source.infolist() if not f.is_dir()} == tracked, "Archive mismatch")
-        for entry in source.infolist():
-            if not entry.is_dir():
-                output.writestr(entry, source.read(entry))
+        entries, tracked = archive_entries(source, name + "/", run("git", "ls-tree", "-rz", "HEAD"))
+        for item in entries:
+            entry = ZipInfo(item.filename, item.date_time)
+            entry.create_system = 3
+            entry.external_attr = tracked[item.filename] << 16
+            output.writestr(entry, source.read(item), compress_type=ZIP_DEFLATED)
         for filename, data in extras.items():
             entry = ZipInfo(name + "/" + filename, source.getinfo(name + "/VERSION").date_time)
+            entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             output.writestr(entry, data, compress_type=ZIP_DEFLATED)
             (OUT / filename).write_bytes(data)

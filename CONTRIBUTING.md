@@ -43,6 +43,11 @@ node tests/check-project.cjs
 
 ## Maintainer release checklist
 
+- Review the Python base image digest for security updates. Check the
+  multi-platform digest for the documented tag and rerun the Docker tests.
+  Update the Playwright manifest and lockfile together in
+  `tests/browser-deps/`. CI uses `npm ci` in a disposable directory with
+  install scripts disabled. The host browser version can still vary.
 - Check the version in `VERSION`, UI, Compose images, provider user agent,
   README and changelog. Keep WIP status visible. Review the source archive.
 - Wait for a successful **Check ThreatSignalRelay** run on the exact commit

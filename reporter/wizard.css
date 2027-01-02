@@ -127,6 +127,8 @@ legend{padding:0}
 #inspector b,#inspector .intel{display:block;color:var(--green);margin-top:12px}
 #inspector p,#inspector small{font-size:13px;color:var(--muted);margin:4px 0}
 #inspector ul{list-style:none;padding-left:12px;border-left:2px solid var(--green-line);margin:10px 0 2px}
+#inspector ul.held{border-color:var(--amber);color:inherit}
+#inspector ul.eligible{color:inherit}
 #inspector li{font-size:13px;font-variant-numeric:tabular-nums;padding:3px 0}
 .check{padding:14px 0;align-items:flex-start;border-bottom:1px solid var(--line)}
 .check .state{display:grid;place-items:center;width:22px;height:22px;font-size:13px;border-radius:50%;font-weight:700;flex:none}
