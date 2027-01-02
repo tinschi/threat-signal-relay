@@ -65,6 +65,7 @@
   let reset;
   const copy = $('copy'), commands = $('commands');
   buttons('paths', value => {
+    $('log-guide').href = 'log-guide.html' + (value === 'demo' ? '' : '#' + value);
     commands.textContent = 'docker compose' + (value === 'folder' ? ' --profile sources' : '') +
       ' up -d --build' + (value === 'demo' ? '' : '\ndocker compose run --rm setup web');
     for (const tip of $('tips').children) tip.hidden = tip.id !== value + '-tip';

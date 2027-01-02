@@ -37,7 +37,7 @@
   <section class="hero">
     <div class="wrap hero-grid">
       <div class="intro">
-        <a class="version" href="#downloads"><i></i>v0.14<span aria-hidden="true">/</span> Work in progress</a>
+        <a class="version" href="#downloads"><i></i>v0.15<span aria-hidden="true">/</span> Work in progress</a>
         <h1>Report threats<br><em>with evidence.</em></h1>
         <p>ThreatSignalRelay checks firewall and honeypot activity before reporting it to <strong>AbuseIPDB</strong> or <strong>SANS DShield</strong>. Run it on your own hardware with Docker.</p>
         <div class="buttons">
@@ -95,9 +95,12 @@
   </section>
   <section class="wrap section split" id="setup">
     <div><div class="micro cap">Quick start</div><h2>Run it locally.</h2>
-      <p>Download and extract the <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.14/ThreatSignalRelay-0.14.zip">project ZIP</a>. Run these commands in the project directory with Docker Compose v2.</p>
+      <p>Download and extract the <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.15/ThreatSignalRelay-0.15.zip">project ZIP</a>. Run these commands in the project directory with Docker Compose v2.</p>
       <p>Both destinations start in preview. Live delivery requires a separate terminal command for each provider.</p>
-      <a class="textlink" href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/reporter.md">Full setup guide ↗</a>
+      <div class="setup-links">
+        <a class="textlink" id="log-guide" href="log-guide.html">How to connect your logs →</a>
+        <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/reporter.md">Full setup guide ↗</a>
+      </div>
     </div>
     <div class="quick">
       <div class="toggle" id="paths" aria-label="Installation method" role="group">
@@ -140,15 +143,16 @@
 <details><summary>What has been tested on real networks?</summary><p>The <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md">verification record</a> distinguishes simulated tests, disposable Docker stacks and field observations. No production deployment or live provider acceptance is claimed. <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md#known-limits">Known limits</a> include capture placement, log formats and provider responses.</p></details></div>
   </section>
   <section class="wrap section split" id="downloads">
-    <div><div class="micro cap">Downloads</div><h2>Preview v0.14</h2>
+    <div><div class="micro cap">Downloads</div><h2>Preview v0.15</h2>
       <p>Work in progress. Tested with synthetic inputs and simulated provider responses. Live acceptance is unverified.</p>
       <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md" class="textlink">Test history and limits ↗</a>
     </div>
     <div class="files">
-      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.14/ThreatSignalRelay-0.14.zip"><span>Project ZIP<small>Docker reporter, source, examples and dashboards</small></span><b>↓</b></a>
-      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.14/ThreatSignalRelay-0.14.html"><span>Standalone HTML<small>Download and open locally for offline analysis</small></span><b>↓</b></a>
-      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.14/SHA256SUMS"><span>SHA256SUMS<small>Checksums for both downloads</small></span><b>↓</b></a>
-      <details><summary>Release history</summary><ol><li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.14">v0.14</a>Try six synthetic reporting scenarios in the browser and compare one-port and two-port decisions</li>
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.15/ThreatSignalRelay-0.15.zip"><span>Project ZIP<small>Docker reporter, source, examples and dashboards</small></span><b>↓</b></a>
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.15/ThreatSignalRelay-0.15.html"><span>Standalone HTML<small>Download and open locally for offline analysis</small></span><b>↓</b></a>
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.15/SHA256SUMS"><span>SHA256SUMS<small>Checksums for both downloads</small></span><b>↓</b></a>
+      <details><summary>Release history</summary><ol><li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.15">v0.15</a>Add step-by-step log connection guides in Setup, on the project site and in the offline archive</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.14">v0.14</a>Try six synthetic reporting scenarios in the browser and compare one-port and two-port decisions</li>
 <li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.13">v0.13</a>Explain how to report firewall and honeypot evidence, reduce false reports and compare the two destinations</li>
 <li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.12">v0.12</a>Add an optional network-isolated log reader for each WAN</li>
 <li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.11">v0.11</a>Replace file-age-only Cowrie readiness with explicit v1 health records</li>
@@ -180,7 +184,7 @@
 </main>
 <footer><div class="wrap">
   <a href="#main" class="brand"><img src="mark.svg" alt="" width="27" height="27"><span>ThreatSignal<em>Relay</em></span></a>
-  <a href="https://github.com/tinschi/threat-signal-relay/blob/main/LICENSE">AGPL v3</a><a href="https://github.com/tinschi/threat-signal-relay/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/tinschi/threat-signal-relay/security/policy">Security</a><a href="https://github.com/tinschi/threat-signal-relay">GitHub ↗</a>
+  <a href="log-guide.html">Log guide</a><a href="https://github.com/tinschi/threat-signal-relay/blob/main/LICENSE">AGPL v3</a><a href="https://github.com/tinschi/threat-signal-relay/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/tinschi/threat-signal-relay/security/policy">Security</a><a href="https://github.com/tinschi/threat-signal-relay">GitHub ↗</a>
   <small>Map data by <a href="https://www.naturalearthdata.com/">Natural Earth</a> · No analytics or third-party scripts</small>
 </div></footer>
 </body>
