@@ -22,7 +22,8 @@ def ledger(path):
             ip TEXT, at INTEGER, rank INTEGER, state TEXT NOT NULL, PRIMARY KEY (ip, at)
         );
         CREATE TABLE IF NOT EXISTS packets (
-            id TEXT PRIMARY KEY, at INTEGER, body TEXT, state TEXT NOT NULL, attempted INTEGER
+            id TEXT PRIMARY KEY, at INTEGER, body TEXT, state TEXT NOT NULL, attempted INTEGER,
+            wan_left INTEGER, wan_right INTEGER
         );
         CREATE TABLE IF NOT EXISTS pause (name TEXT PRIMARY KEY, until INTEGER);
         CREATE TABLE IF NOT EXISTS outcomes (name TEXT PRIMARY KEY, at INTEGER, state TEXT, code INTEGER);
@@ -32,6 +33,10 @@ def ledger(path):
     """)
     # An interrupted attempt has an unknown outcome. Never resubmit it on restart.
     with db:
+        columns = {row[1] for row in db.execute("PRAGMA table_info(packets)")}
+        for column in ("wan_left", "wan_right"):
+            if column not in columns:
+                db.execute("ALTER TABLE packets ADD COLUMN " + column + " INTEGER")
         db.execute("UPDATE attempts SET state='uncertain' WHERE state='pending'")
         db.execute("UPDATE packets SET state='uncertain', body=NULL WHERE state='pending'")
     return db
@@ -112,6 +117,12 @@ def transmit(adapter, req, send, now, source=None):
         return "uncertain", 300 * SECOND, 0
 
 
+def packet_id(identity):
+    # Keep the original nanoseconds for replay detection. Two real observations
+    # can have the same seconds-only SANS representation.
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
 def process(db, cfg, review, now, secrets, send, *, clock=None):
     """Only trusted, freshly reviewed data reaches this boundary. Preview never queues."""
     reasons = review.reasons
@@ -149,20 +160,29 @@ def process(db, cfg, review, now, secrets, send, *, clock=None):
     if cfg.dshield != "off" and review.fresh:
         with db:
             for identity, packet in review.packets.items():
-                digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+                digest = packet_id(identity)
                 if db.execute("SELECT 1 FROM packets WHERE id=?", (digest,)).fetchone():
                     continue
                 d_ready += 1
                 if cfg.dshield == "report":
-                    db.execute("INSERT INTO packets VALUES (?, ?, ?, 'queued', NULL)",
-                               (digest, identity[0], json.dumps(packet)))
+                    at = identity[0]
+                    bounds = (None, None) if cfg.wan_addresses else review.wan.bracket(at)
+                    require(bounds and review.wan.accepts_saved(packet["dip"], at, *bounds))
+                    db.execute("INSERT INTO packets (id,at,body,state,wan_left,wan_right) VALUES (?,?,?,'queued',?,?)",
+                               (digest, at, json.dumps(packet), *bounds))
     if cfg.dshield == "report" and review.fresh and not paused(db, "dshield", now):
         data, ids = [], []
         exclude = [ipaddress.ip_network(s) for s in cfg.exclusions]
         with db:
-            for key, raw in db.execute("SELECT id,body FROM packets WHERE state='queued' ORDER BY at LIMIT ?",
-                                       (BATCH_SIZE,)).fetchall():
+            rows = db.execute("SELECT id,body,at,wan_left,wan_right FROM packets "
+                              "WHERE state='queued' ORDER BY at LIMIT ?", (BATCH_SIZE,)).fetchall()
+            for key, raw, at, left, right in rows:
                 packet = decode(raw)
+                if (packet_id((at, *packet.values())) != key or packet["time"] != at // SECOND or
+                        not review.wan.accepts_saved(packet["dip"], at, left, right)):
+                    reasons["Missing or conflicting queued WAN evidence"] += 1
+                    db.execute("UPDATE packets SET state='excluded', body=NULL WHERE id=?", (key,))
+                    continue
                 source = ip(packet["sip"])
                 if str(source) in review.owned or any(source in net for net in exclude):
                     db.execute("UPDATE packets SET state='excluded', body=NULL WHERE id=?", (key,))

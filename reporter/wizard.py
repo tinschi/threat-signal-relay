@@ -243,7 +243,7 @@ class Wizard:
                 raise Problem("Review the warnings before saving.")
             with setup.settings_lock():
                 authorize(code)
-                setup.store("settings.json", asdict(cfg))
+                setup.save_settings(cfg)
                 (setup.STATE / setup.ACCESS).unlink(missing_ok=True)
                 self.checked = None
             return dict(saved=True)

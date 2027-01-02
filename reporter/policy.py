@@ -60,6 +60,7 @@ class Review:
     owned: set
     fresh: bool
     auth_ready: bool
+    wan: "Wan"
 
 
 def targets(line):
@@ -88,15 +89,36 @@ class Wan:
         self.points = points
         self.fresh = bool(self.fixed or (self.times and now - self.times[-1] <= WAN_GAP and points[self.times[-1]]))
 
+    def bracket(self, at):
+        """Return the two agreeing snapshot times around an event, never the current lease."""
+        i = bisect_right(self.times, at)
+        if i == 0 or i == len(self.times):
+            return None
+        left, right = self.times[i - 1:i + 1]
+        before = self.points[left]
+        if before and right - left <= WAN_GAP and before == self.points[right]:
+            return left, right
+        return None
+
     def at(self, at):
         if self.fixed:
             return self.fixed
-        i = bisect_right(self.times, at)
-        if i == 0 or i == len(self.times):
-            return ()
-        left, right = self.times[i - 1:i + 1]
-        before = self.points[left]
-        return before if before and right - left <= WAN_GAP and before == self.points[right] else ()
+        bracket = self.bracket(at)
+        return self.points[bracket[0]] if bracket else ()
+
+    def accepts_saved(self, dst, at, left, right):
+        if self.fixed:
+            return dst in self.fixed and left is None and right is None
+        if not (type(left) is int and type(right) is int and left <= at < right and right - left <= WAN_GAP):
+            return False
+        # A newer lease is unrelated. Only conflicting evidence inside the saved
+        # interval can invalidate the original ownership check.
+        index = bisect_right(self.times, left - 1)
+        while index < len(self.times) and self.times[index] <= right:
+            if dst not in (self.points[self.times[index]] or ()):
+                return False
+            index += 1
+        return True
 
     def allows(self, src, dst, at):
         a, b = ip(src), ip(dst)
@@ -242,7 +264,7 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
         except BAD_ROW:
             reasons["Excluded firewall packets"] += 1
     if cfg.abuseipdb == "off":
-        return Review([], packets, reasons, wan.own, wan.fresh, False)
+        return Review([], packets, reasons, wan.own, wan.fresh, False, wan)
 
     for seen, line in streams.get("flow", []):
         try:
@@ -383,4 +405,4 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
             reasons[hold] += 1
         if trace is not None:
             trace.append((c, hold))
-    return Review(sorted(ready, key=lambda c: (-c.rank, c.first, c.src)), packets, reasons, wan.own, wan.fresh, fresh_auth)
+    return Review(sorted(ready, key=lambda c: (-c.rank, c.first, c.src)), packets, reasons, wan.own, wan.fresh, fresh_auth, wan)

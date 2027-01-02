@@ -305,7 +305,11 @@ DShield honeypot feed separate and avoid overlapping data.
 
 The named state volume contains `settings.json`, mode-specific credentials in
 owner-only files and `reporter.sqlite`. Protect it like the original logs.
-Secrets are stored in plaintext on this private volume. Use encrypted storage,
+Secrets are stored in plaintext on this private volume. Setup stages writes in
+private files, flushes them and cleans up on errors. Enabling commits the mode
+only after saving the key. If the mode write fails, setup removes the new key.
+Disabling commits the safer mode before deleting credentials. The next locked
+setup session retries interrupted cleanup. Use encrypted storage,
 restrict host access and never share it. The ledger records attempts before
 HTTP requests. It retains source addresses for AbuseIPDB and unsent DShield
 packets. Attempted packet bodies are cleared before transmission. Only a
@@ -339,3 +343,15 @@ back up the volume securely. Check out the selected release and rebuild with
 Keep the ledger intact. Never restore an old sending state or reuse a preview
 file as a live feed. An ordinary restart can retain unattempted DShield packets
 within the same trust boundary. A change to that boundary expires the queue.
+
+TSR identifies replays by the observed nanosecond timestamp and normalized
+packet fields. DShield receives seconds. Two distinct packets in one second can
+therefore look identical to the receiver. Preserve the original event times
+and avoid overlapping feeds.
+
+For dynamic WANs the ledger saves the two agreeing snapshot times around
+each queued observation alongside its checked destination. Delivery requires
+a fresh feed and validates the event time, packet identity and original
+interval. A later address change is valid. Missing proof (including older
+dynamic queues) or a contradictory snapshot within that interval excludes
+the packet. The snapshot times are internal and never sent to DShield.

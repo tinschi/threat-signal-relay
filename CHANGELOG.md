@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.18 — 2027-01-02
+
+- Carry the original dynamic WAN snapshot interval with queued DShield packets. A later lease change preserves valid evidence.
+- Exclude queued packets with conflicting or missing evidence, including legacy dynamic queues. Keep distinct subsecond observations while suppressing exact replays.
+- Clean up interrupted setup writes, roll back credentials on failed activation and keep disabled modes safe on storage errors.
+
 ## 0.17 — 2027-01-02
 
 - Require the assigned honeypot observation for Suricata alerts as well as dedicated connections and login events.

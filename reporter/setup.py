@@ -7,6 +7,7 @@ import hashlib
 import ipaddress
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import sys
@@ -18,6 +19,7 @@ from .perimeters import Perimeter
 
 ACCESS = "setup-access.json"
 ACCESS_SECONDS = 1200
+STAGING = ".tsr-write-"
 KEY = re.compile(r"[a-zA-Z0-9._-]{8,256}")
 LOKI_HINT = "Use an HTTP or HTTPS base URL without credentials, query parameters or fragments."
 
@@ -37,6 +39,12 @@ def settings_lock():
         else:
             import msvcrt
             msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+        # A previous process may have stopped between staging a file and
+        # committing settings. Only the writer holding this lock can clean up.
+        for path in STATE.glob(STAGING + "*"):
+            path.unlink(missing_ok=True)
+        if (STATE / "settings.json").is_file():
+            remove_inactive(load())
         yield
 
 
@@ -68,12 +76,44 @@ def grant():
 
 def store(name, values):
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=STATE, mode="w", encoding="utf-8", delete=False) as file:
-        json.dump(values, file, indent=2)
-        file.write("\n")
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(file.name, STATE / name)
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=STATE, prefix=STAGING, mode="w", encoding="utf-8", delete=False) as file:
+            staged = Path(file.name)
+            json.dump(values, file, indent=2)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(staged, STATE / name)
+        staged = None
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
+def remove_inactive(cfg):
+    for provider in PROVIDERS:
+        if getattr(cfg, provider) != "report":
+            (STATE / (provider + ".key")).unlink(missing_ok=True)
+
+
+def save_settings(cfg, *, enable=None, values=None):
+    """Commit modes last on enable and first on disable. Call under settings_lock."""
+    if enable:
+        require(enable in PROVIDERS and getattr(cfg, enable) == "report" and values)
+        path = STATE / (enable + ".key")
+        # An active provider cannot be re-keyed. No previous live key is overwritten.
+        require(not path.exists())
+        store(path.name, values)
+    try:
+        store("settings.json", asdict(cfg))
+    except BaseException:
+        if enable:
+            path.unlink(missing_ok=True)
+        raise
+    # Never restore a live mode on a failed credential deletion. The next
+    # locked setup invocation retries cleanup using the committed modes.
+    remove_inactive(cfg)
 
 
 def credentials(name):
@@ -235,9 +275,7 @@ def wizard(old=None, *, folder=False):
     if old and any(getattr(old, p) == "report" for p in PROVIDERS):
         print("Saving returns active destinations to preview and removes their saved keys.")
     if yes("Save these settings", True):
-        store("settings.json", asdict(cfg))
-        for name in PROVIDERS:
-            (STATE / (name + ".key")).unlink(missing_ok=True)
+        save_settings(cfg)
         print("Saved. Check the reporter page after the next poll.")
 
 
@@ -278,10 +316,9 @@ def change(name, mode):
                 break
             print("Unsupported key format. TSR accepts 8–256 letters, digits, dots, underscores or hyphens.")
             print("Keep the original provider key intact. Press Ctrl+C to cancel.")
-        store(name + ".key", values)
-    store("settings.json", asdict(updated))
-    if mode != "report":
-        (STATE / (name + ".key")).unlink(missing_ok=True)
+        save_settings(updated, enable=name, values=values)
+    else:
+        save_settings(updated)
     print(name, "→", mode, "· effective on the next poll. Stop the service for an immediate stop.")
 
 

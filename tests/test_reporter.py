@@ -5,6 +5,7 @@ from dataclasses import asdict, replace
 from email.utils import formatdate
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from reporter.inputs import receive
 from reporter.policy import APPROVED, DAY, ESCALATE, SECOND, WINDOW, review
 from reporter.providers import comment
 from reporter.server import evaluate
-from reporter.setup import SetupError, change, grant, main, store, wizard
+from reporter.setup import SetupError, change, grant, main, settings_lock, store, wizard
 
 T = 1800000000 * SECOND
 SRC, DST, OTHER = "3000::1", "3000::2", "3000::3"
@@ -363,6 +364,68 @@ class Dispatch(unittest.TestCase):
         process(self.db, LIVE, review(LIVE, {}, self.now + DAY), self.now + DAY, KEYS, confirmed)
         self.assertEqual(sum(totals(self.db, self.now + DAY).values()), 0)
 
+    def test_packet_replays_are_suppressed_but_same_second_packets_survive(self):
+        cfg = replace(LIVE, abuseipdb="off")
+        sent = []
+
+        def fake(req, limit):
+            sent.extend(json.loads(req.data)["logs"])
+            return confirmed(req, limit)
+
+        events = {"packet": [packet(), packet(T + 1), packet()]}
+        for now in (self.now, self.now + SECOND):
+            process(self.db, cfg, review(cfg, events, now), now, KEYS, fake)
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0], sent[1])
+        self.assertEqual(totals(self.db, self.now)["queued"], 0)
+
+    def test_queued_dynamic_packet_keeps_event_time_proof_across_restart_and_lease_change(self):
+        cfg = replace(LIVE, abuseipdb="off", wan_addresses=())
+        check_queue(self.db, cfg)
+        now = T + 30 * SECOND
+        wan = [(t, "WAN_TARGETS_V1 " + DST) for t in (T - SECOND, T + SECOND, now)]
+        streams = dict(wan=wan, packet=[packet(sport=s) for s in (50001, 50002, 50003)])
+        with self.db:
+            self.db.execute("INSERT INTO pause VALUES ('dshield',?)", (now + WINDOW,))
+        process(self.db, cfg, review(cfg, streams, now), now, KEYS, confirmed)
+        with self.db:
+            self.db.execute("UPDATE packets SET wan_left=NULL WHERE rowid=2")
+            self.db.execute("UPDATE packets SET body=replace(body,'50003','50004') WHERE rowid=3")
+        self.db.close()
+        self.db = ledger(self.path)
+        check_queue(self.db, cfg)
+        later = now + WINDOW
+        current = [(later, "WAN_TARGETS_V1 " + OTHER)]
+        result = review(cfg, {"wan": current}, later)
+        sent = []
+
+        def fake(req, limit):
+            sent.extend(json.loads(req.data)["logs"])
+            return confirmed(req, limit)
+
+        process(self.db, cfg, result, later, KEYS, fake)
+        self.assertEqual([(p["dip"], p["sport"]) for p in sent], [(DST, "50001")])
+        self.assertNotIn("wan_left", sent[0])
+        self.assertEqual(result.reasons["Missing or conflicting queued WAN evidence"], 2)
+        self.assertFalse(self.db.execute("SELECT body FROM packets WHERE body IS NOT NULL").fetchone())
+        conflict = review(cfg, {"wan": current + [(T, "WAN_TARGETS_V1 " + OTHER)]}, later)
+        self.assertFalse(conflict.wan.accepts_saved(DST, T, T - SECOND, T + SECOND))
+
+    def test_ledger_upgrade_keeps_historical_attempts_and_clears_interrupted_bodies(self):
+        import sqlite3
+        path = self.path.with_suffix(".old")
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE packets (id TEXT PRIMARY KEY, at INTEGER, body TEXT, state TEXT, attempted INTEGER)")
+        db.execute("INSERT INTO packets VALUES ('old', 1, '{}', 'pending', 2)")
+        db.commit()
+        db.close()
+        db = ledger(path)
+        try:
+            self.assertEqual(db.execute("SELECT state,body,wan_left,wan_right FROM packets").fetchone(),
+                             ("uncertain", None, None, None))
+        finally:
+            db.close()
+
     def test_daily_cap_and_sans_batch(self):
         cfg = replace(LIVE, daily_limit=1)
         process(self.db, cfg, evidence(), self.now, KEYS, confirmed)
@@ -466,6 +529,40 @@ class Terminal(unittest.TestCase):
             secret.assert_called_once()
         self.assertEqual((load().abuseipdb, load().dshield), ("report", "off"))
         self.assertNotIn("fake-only", self.output.getvalue())
+
+    def test_failed_setup_writes_leave_no_staged_secrets(self):
+        store("settings.json", asdict(BASE))
+        for operation in ("fsync", "replace"):
+            for fail_at in (1, 2):
+                real = getattr(os, operation)
+                calls = 0
+
+                def fail(*args):
+                    nonlocal calls
+                    calls += 1
+                    if calls == fail_at:
+                        raise OSError("simulated storage error")
+                    return real(*args)
+
+                with patch("reporter.setup.getpass", return_value="example-only"), \
+                        patch("reporter.setup.os." + operation, side_effect=fail), self.assertRaises(OSError):
+                    change("abuseipdb", "report")
+                self.assertEqual(load(), BASE)
+                self.assertEqual([p.name for p in self.root.iterdir()], ["settings.json"])
+
+    def test_inactive_key_cleanup_recovers_under_writer_lock_without_restoring_live_mode(self):
+        store("settings.json", asdict(LIVE))
+        for name, value in KEYS.items():
+            store(name + ".key", value)
+        with patch.object(Path, "unlink", side_effect=OSError), self.assertRaises(OSError):
+            change("abuseipdb", "preview")
+        self.assertEqual(load().abuseipdb, "preview")
+        staged = self.root / ".tsr-write-interrupted"
+        staged.write_text("test")
+        with settings_lock():
+            self.assertFalse(staged.exists())
+            self.assertFalse((self.root / "abuseipdb.key").exists())
+            self.assertTrue((self.root / "dshield.key").exists())
 
     def test_non_interactive_enable_and_cancel_leave_settings_untouched(self):
         store("settings.json", asdict(BASE))
