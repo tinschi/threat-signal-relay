@@ -61,7 +61,25 @@ h3{margin:24px 0 4px;font-size:15px}
 #folder-files .issue,#folder-state.issue{color:var(--gold)}
 #folder-files .ok{color:var(--mint)}
 #folder-files p{margin:3px 0 0;font-size:12px}
-#folder-guide{margin-top:12px}
+#source-guide{padding:0 15px;margin-top:12px;background:var(--surface);border:1px solid var(--line);border-radius:9px;font-size:13px;color:var(--muted)}
+#source-guide summary{padding:13px 0}
+#source-guide summary span{margin-left:10px;font-weight:400;color:var(--muted)}
+#source-guide b,#source-guide dt{color:#dce7f5}
+#source-guide ol{margin:0;padding-left:22px}
+#source-guide li{padding-left:3px;margin:0 0 8px}
+#source-guide li::marker{font-weight:bold;color:var(--mint)}
+#source-guide dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;padding:10px 0;margin:12px 0;border-block:1px solid var(--line)}
+#source-guide dd{margin:0}
+#source-guide code{display:inline;padding:0;border:0;background:none;user-select:text}
+#source-guide a,.help-link,.guide-links a{color:var(--blue);font-size:13px}
+#source-guide a:hover,.help-link:hover,.guide-links a:hover{text-decoration:underline}
+.help-link{display:inline-block;margin-top:8px}
+.guide-links,.guide-actions{display:flex;gap:6px 15px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.guide-links .help-link{margin:0}
+.guide-actions{padding:4px 0 14px;justify-content:space-between}
+.input-help{margin-top:12px;padding:12px 14px;background:#28231d;border:1px solid #4b3b28;border-radius:8px;font-size:13px;color:var(--gold)}
+.input-help p{margin:3px 0 0}
+#page1 a,#source-guide{overflow-wrap:anywhere}
 #folder-suggestion{margin-top:12px;background:#102524;border-color:#254843}
 #interfaces{margin-top:10px}
 #interfaces button{margin:0 6px 6px 0;white-space:normal;overflow-wrap:anywhere}
@@ -129,6 +147,9 @@ aside{position:static}
 .steps small,.aside-note{display:none}
 }
 @media(max-width:640px){
+#source-guide summary span{display:block;margin:4px 0 0 15px}
+#source-guide dl{grid-template-columns:1fr;gap:2px}
+#source-guide dt:not(:first-child){margin-top:6px}
 #input-options,#folder-files{grid-template-columns:1fr}
 #input-options label{padding:10px 12px}
 #input-options small{display:inline;margin-left:7px}

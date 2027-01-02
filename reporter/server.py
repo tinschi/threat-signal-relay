@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {"/": "reporter/index.html", "/console.css": "reporter/console.css", "/console.js": "reporter/console.js",
           "/test.css": "reporter/test.css", "/test.js": "reporter/test.js",
           "/setup/": "reporter/wizard.html", "/setup/wizard.css": "reporter/wizard.css", "/setup/wizard.js": "reporter/wizard.js",
+          "/setup/log-guide.html": "reporter/log-guide.html", "/setup/log-guide.css": "reporter/log-guide.css",
+          "/setup/log-guide.js": "reporter/log-guide.js",
           "/tools/": "index.html", "/LICENSE": "LICENSE"}
 for filename in ("app.js", "core.js", "demo.js", "geo.js", "map.js", "reports.js", "world.js", "mark.svg", "ui.css"):
     ASSETS["/tools/src/" + filename] = "src/" + filename
@@ -228,8 +230,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ASSETS:
             asset = ROOT / ASSETS[path]
             response = asset.read_bytes()
-            if perimeter.name and path in ("/", "/setup/"):
-                for folder in ("input", "sources"):
+            if perimeter.name and path in ("/", "/setup/", "/setup/log-guide.html"):
+                for folder in ("input", "sources", "collector"):
                     response = response.replace(("local/" + folder + "/").encode("ascii"),
                                                 f"local/{perimeter.name}/{folder}/".encode("ascii"))
                 response = response.replace(b"docker compose ", (perimeter.command + " ").encode("ascii"))

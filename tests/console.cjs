@@ -157,11 +157,30 @@ async function exerciseWizard(page, host, directory) {
   }
   assert.equal((await fetch(host + '/setup-access.json')).status, 404);
   assert.equal((await fetch(host + '/setup/api')).status, 404);
+  const manual = host + '/setup/log-guide.html';
+  assert.equal(await page.locator('#access .help-link').getAttribute('href'), 'log-guide.html');
+  const guideResponse = await fetch(manual);
+  assert.equal(guideResponse.status,200);
+  assert.equal(guideResponse.headers.get('referrer-policy'),'no-referrer');
+  assert.ok(!(await guideResponse.text()).includes(first));
   await page.fill('#code', first);
   await page.click('#enter');
   await page.waitForSelector('#page1');
   await page.click('#inspect');
   await page.getByText(/Missing events.jsonl/).waitFor();
+  assert.ok(await page.locator('#files-guide').isVisible());
+  assert.ok(await page.locator('#loki-locked').isVisible());
+  assert.equal(await page.locator('#problem a').getAttribute('href'),'log-guide.html#files');
+  const [book] = await Promise.all([page.waitForEvent('popup'), page.click('#guide-chapter')]);
+  await book.locator('#files').waitFor();
+  assert.equal(book.url(),manual+'#files');
+  assert.ok(await book.evaluate(()=>!window.opener && !document.referrer));
+  await book.close();
+  assert.ok(await page.locator('#page1').isVisible());
+  await page.check('#folder');
+  assert.ok(await page.locator('#folder-guide').isVisible());
+  assert.ok(await page.locator('#files-guide').isHidden());
+  await page.check('#files');
   python([
     'import sys,json,time',
     'sys.path.insert(0,"tests")',
@@ -177,7 +196,7 @@ async function exerciseWizard(page, host, directory) {
     ' for kind,(t,line) in {"flow":flow(ts),"packet":packet(ts),"alert":alert(ts)}.items():',
     '  print(json.dumps(dict(labels=BASE.streams()[kind], time_ns=t, line=line)),file=f)'
   ].join('\n'));
-  await page.click('#inspect');
+  await page.click('#guide-retry');
   await page.locator('.suggestion').filter({ hasText: /^Firewall ·/ }).click();
   await page.locator('.suggestion').filter({ hasText: 'Zeek' }).click();
   assert.equal(await page.inputValue('#wan_interface'), 'outside');
@@ -233,6 +252,8 @@ async function exerciseWizard(page, host, directory) {
   await widths();
   await page.click('#next');
   await page.getByText('No WAN snapshots', {exact:true}).waitFor();
+  assert.equal(await page.locator('.check.warn').filter({hasText:'No WAN snapshots'}).locator('a').getAttribute('href'),'log-guide.html#wan');
+  assert.equal(await page.locator('.check.warn').filter({hasText:'Cowrie heartbeat'}).locator('a').getAttribute('href'),'log-guide.html#honeypots');
   assert.equal(await page.locator('.check.warn').count(), 2);
   assert.ok(await page.locator('#next').isDisabled());
   await screenshot('wizard-warning');
@@ -300,9 +321,23 @@ async function exerciseWizard(page, host, directory) {
   await page.check('#folder');
   await page.click('#inspect');
   await page.getByText(/No fresh folder snapshot/).waitFor();
+  await page.locator('#folder-state a[href="log-guide.html#checks"]').waitFor();
+  assert.equal(await page.locator('#guide-chapter').getAttribute('href'),'log-guide.html#folder');
   assert.match(await page.innerText('#folder-command'), /--profile sources/);
   assert.ok(await page.locator('#firewall_host').isHidden());
   await widths();
+  await screenshot('wizard-log-guide');
+  python([
+    'import time',
+    'from reporter.config import INPUT',
+    'from reporter.folder import publish, snapshot',
+    'publish(INPUT,snapshot(INPUT,time.time_ns()))'
+  ].join('\n'));
+  await page.click('#guide-retry');
+  await page.locator('#folder-missing a[href="log-guide.html#firewall"]').waitFor();
+  await page.uncheck('#folder_packets');
+  assert.ok(await page.locator('#folder-missing').isHidden());
+  await page.check('#folder_packets');
   python([
     'import sys,time',
     'sys.path.insert(0,"tests")',
@@ -315,6 +350,7 @@ async function exerciseWizard(page, host, directory) {
   ].join('\n'));
   await page.click('#inspect');
   await page.getByText('Use outside', {exact:true}).waitFor();
+  assert.ok(await page.locator('#folder-missing').isHidden());
   assert.doesNotMatch(await page.innerText('#folder-files'), /3000::|private/);
   await screenshot('wizard-folder');
   if (process.argv.includes('--site') && !process.argv.includes('--compose')) {
@@ -344,6 +380,17 @@ async function exerciseWizard(page, host, directory) {
   assert.equal(updated.source, 'folder');
   assert.equal(updated.abuseipdb, 'preview');
   assert.equal(updated.dshield, 'preview');
+  const ticket = python('from reporter.setup import issue; print(issue("https://loki.example.org"))');
+  await page.goto(host + '/setup/#' + ticket);
+  await page.waitForSelector('#page1');
+  await page.click('#source-guide summary');
+  assert.ok(await page.locator('#loki-guide').isVisible());
+  assert.equal(await page.locator('#guide-chapter').getAttribute('href'),'log-guide.html#loki');
+  assert.ok(await page.locator('#loki-locked').isHidden());
+  await widths();
+  await page.click('#close');
+  await page.waitForSelector('#access');
+  console.log('Offline guides, all three inputs, missing file hints, retry and diagnostic links passed.');
   console.log('Folder connection, interface selection, protected WAN verification and preview passed.');
   console.log('Web setup checks, label suggestions, warning navigation, privacy, save and revocation passed.');
 }

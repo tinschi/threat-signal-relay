@@ -147,6 +147,11 @@ keys untouched. Run the web wizard separately to verify the evidence sources.
 
 ## Evidence inputs
 
+The [log connection guide](https://tinschi.github.io/threat-signal-relay/log-guide.html)
+covers each input from source to preview. In Setup, open **How do I connect
+my logs?** for the selected input. Guide links open a separate local tab
+and leave the draft in place. The setup timer continues while you read.
+
 **Log folder** reads a [private WAN log folder](sources.md) through a
 network-isolated reader. It keeps selected evidence fields, assigns labels
 locally and uses the same decision rules as the other sources. The terminal

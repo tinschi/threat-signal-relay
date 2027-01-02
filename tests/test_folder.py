@@ -212,7 +212,19 @@ class Folder(unittest.TestCase):
             receive(CFG, NOW)
         self.assertIn("conn.log", str(problem.exception))
         self.assertIn("eve.json", str(problem.exception))
+        error = diagnose(CFG, NOW, explain=True)["rows"][0]
+        self.assertEqual(error["level"], "error")
+        self.assertCountEqual(error["feeds"], ["flow", "alert"])
         self.assertEqual(diagnose(replace(CFG, abuseipdb="off"), NOW)["counts"]["packets"], 1)
+
+    def test_setup_can_link_to_a_missing_firewall_export_without_disclosing_log_data(self):
+        (self.root / "filter.log").unlink()
+        self.publish()
+        row = diagnose(CFG, NOW, explain=True)["rows"][0]
+        self.assertEqual(row["feeds"], ["packet"])
+        self.assertIn("filter.log", row["detail"])
+        self.assertNotIn(SRC, str(row))
+        self.assertNotIn("feeds", diagnose(CFG, NOW)["rows"][0])
 
     def test_quiet_inputs_point_to_the_files_and_leave_dshield_available(self):
         for path in ("conn.log", "eve.json"):

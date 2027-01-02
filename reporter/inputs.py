@@ -30,6 +30,10 @@ def matches(labels, wanted):
 class FeedError(ValueError):
     """Only redacted operator guidance and line numbers can appear in the console."""
 
+    def __init__(self, message, *, feeds=()):
+        super().__init__(message)
+        self.feeds = tuple(feeds)
+
 
 def file_rows(directory):
     with (directory / "events.jsonl").open("rb") as source:

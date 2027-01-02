@@ -43,9 +43,15 @@ function render() {
     assert.ok(Object.hasOwn(fields,key), key); return fields[key];
   });
   put('index.html', page);
-  put('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + base + '</loc></url></urlset>\n');
+  const manual = read('reporter/log-guide.html')
+    .replace('class="brand" href="#start"', 'class="brand" href="./"')
+    .replace('</head>', '  <link rel="canonical" href="' + base + 'log-guide.html">\n</head>');
+  put('log-guide.html', manual);
+  const pages = [base, base + 'log-guide.html'].map(url => '<url><loc>' + url + '</loc></url>').join('');
+  put('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + pages + '</urlset>\n');
   put('.nojekyll', '');
-  for (const file of ['site/site.css','site/site.js','site/globe.js','src/world.js','src/mark.svg','LICENSE']) {
+  for (const file of ['site/site.css','site/site.js','site/globe.js','src/world.js','src/mark.svg',
+                      'reporter/log-guide.css','reporter/log-guide.js','LICENSE']) {
     put(path.basename(file),read(file));
   }
   const sample = JSON.parse(run(process.env.TSR_PYTHON || 'python3','-c',

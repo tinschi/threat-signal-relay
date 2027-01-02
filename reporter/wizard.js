@@ -12,6 +12,24 @@
     'alert_app', 'zeek_app', 'zeek_job', 'auth_app', 'auth_job', 'zeek_host', 'zeek_node', 'zeek_interface', 'auth_host'];
   const numbers = ['scan_ports', 'daily_limit'];
   const sensors = ['cowrie', 'opencanary', 'heralding', 'dionaea', 'conpot', 'tpot'];
+  const chapters = {folder: 'Log folder', files: 'Local file', loki: 'Grafana Loki', wan: 'WAN addresses',
+    firewall: 'Firewall logs', zeek: 'Zeek', suricata: 'Suricata', honeypots: 'Honeypots', checks: 'Troubleshooting'};
+  const selectedSource = () => $('loki').checked ? 'loki' : $('folder').checked ? 'folder' : 'files';
+  function feedChapter(kind) {
+    if (kind === 'packet') return 'firewall';
+    if (kind === 'flow') return 'zeek';
+    if (kind === 'alert') return 'suricata';
+    if (kind === 'wan') return 'wan';
+    if (kind === 'auth' || kind === 'marker' || kind.startsWith('sensor_')) return 'honeypots';
+    return 'checks';
+  }
+  function instructions(chapter) {
+    const link = el('a', chapters[chapter] + ' guide ↗', 'help-link');
+    link.href = 'log-guide.html#' + chapter;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    return link;
+  }
   const sensorInput = key => key === 'cowrie' ? 'cowrie-ports' : key;
   const parsePorts = id => $(id).value.trim() ? $(id).value.split(',').map(p => /^[0-9]{1,5}$/.test(p.trim()) ? Number(p) : 0) : [];
   const split = id => $(id).value.split(/[,\n]/).map(s => s.trim()).filter(Boolean);
@@ -43,7 +61,8 @@
     $('wizard').reset();
     $('code').value = '';
     for (const id of ['source-name', 'suggestions', 'checks', 'counters', 'found', 'inspector',
-      'folder-command', 'folder-files', 'folder-state', 'folder-plan', 'interfaces']) $(id).replaceChildren();
+      'folder-command', 'folder-files', 'folder-state', 'folder-missing', 'folder-plan', 'interfaces']) $(id).replaceChildren();
+    $('source-guide').open = false;
     $('folder-suggestion').hidden = true;
     $('folder-apply').onclick = null;
     $('findings').hidden = true;
@@ -98,11 +117,27 @@
           $('next').disabled = true;
         }
         edit(e.field === 'cowrie' ? sensorInput(e.field) : e.field, message);
+        if (page === 1 && e.status === 422) {
+          $('source-guide').open = true;
+          $('problem').append(' ', instructions(selectedSource()));
+        }
       }
     } finally {
       $('workspace').inert = $('enter').disabled = false;
       $('busy').textContent = '';
       busy = false;
+    }
+  }
+
+  function missingFirewall() {
+    const hint = $('folder-missing');
+    const data = session.folder;
+    hint.hidden = !data || !!data.error || !$('folder_packets').checked || data.files.some(item => item.kind === 'packet');
+    hint.replaceChildren();
+    if (!hint.hidden) {
+      hint.append(el('b', 'No firewall log file detected'),
+        el('p', 'DShield needs filter.log or filterlog.jsonl in the WAN log folder. Check the receiver and file permissions.'),
+        instructions('firewall'));
     }
   }
 
@@ -114,12 +149,14 @@
       !data.files.length ? 'Reader connected. No supported files found yet.' :
       'Reader connected · Snapshot ' + data.age + 's old · Last 33 minutes');
     $('folder-state').classList.toggle('issue', !!data?.error);
-    $('folder-guide').open = !data?.files.length;
+    if (data?.error) $('folder-state').append(' ', instructions('checks'));
+    missingFirewall();
     for (const item of data?.files || []) {
       const box = el('article');
       box.append(el('b', item.file, item.issue ? 'issue' : 'ok'));
       box.append(el('p', item.issue || item.count.toLocaleString('en-US') + (item.count === 1 ? ' record' : ' records') +
         (item.ignored ? ' · ' + item.ignored.toLocaleString('en-US') + ' ignored' : '')));
+      if (item.issue) box.append(instructions(feedChapter(item.kind)));
       files.append(box);
     }
     for (const iface of data?.interfaces || []) {
@@ -161,6 +198,7 @@
       $('ownership').checked = false;
       receipt = null;
       clearProblem();
+      missingFirewall();
       conditional();
       $('folder-suggestion').hidden = true;
       $('folder-state').textContent = 'Suggestions applied to this draft. Review the interface and the Evidence step.';
@@ -169,6 +207,11 @@
 
   function updateSource() {
     const loki = $('loki').checked, folder = $('folder').checked;
+    const source = selectedSource();
+    for (const id of ['folder', 'files', 'loki']) $(id + '-guide').hidden = id !== source;
+    $('guide-name').textContent = chapters[source];
+    $('guide-chapter').href = 'log-guide.html#' + source;
+    $('loki-locked').hidden = !!session.loki;
     const root = session.profile ? 'local/' + session.profile : 'local';
     for (const part of document.querySelectorAll('.external-label')) part.hidden = folder;
     for (const id of ['folder-details', 'alert-source', 'folder-zeek', 'folder-login']) $(id).hidden = !folder;
@@ -248,7 +291,7 @@
   }
 
   function values() {
-    const out = { source: $('loki').checked ? 'loki' : $('folder').checked ? 'folder' : 'files', dynamic: $('dynamic').checked,
+    const out = { source: selectedSource(), dynamic: $('dynamic').checked,
       folder_packets: $('folder_packets').checked, folder_alerts: $('folder_alerts').checked,
       zeek: $('zeek').checked, cowrie: $('zeek').checked && $('cowrie').checked,
       wan_addresses: split('wan_addresses'), exclusions: split('exclusions'), decoy_ports: parsePorts('decoy_ports'),
@@ -288,6 +331,7 @@
     if ($('folder').checked) {
       session.folder = data;
       displayFolder(data);
+      $('source-guide').open = !data.files.length || data.files.some(item => item.issue);
       return;
     }
     const names = { packet: 'Firewall', alert: 'Suricata', wan: 'WAN', flow: 'Zeek', auth: 'Cowrie' };
@@ -298,6 +342,8 @@
       data.counts.old === total ? 'All records are older than 33 minutes. Check timestamps and rotation.' :
       data.counts.future === total ? 'All timestamps are in the future. Compare system clocks in UTC.' :
       'No usable labels. Check job, hostname and application values. Numeric IP labels are omitted from suggestions.';
+    $('source-guide').open = !data.suggestions.length;
+    if (!data.suggestions.length) $('found').append(' ', instructions(selectedSource()));
     for (const row of data.suggestions) {
       const button = el('button', undefined, 'suggestion');
       button.type = 'button';
@@ -310,6 +356,7 @@
     }
     $('findings').hidden = false;
   });
+  $('guide-retry').onclick = () => $('inspect').click();
 
   function validate(step) {
     for (const input of $('page' + step).querySelectorAll('input[required]')) {
@@ -344,6 +391,10 @@
     text.append(el('b', row.title), el('p', row.detail));
     item.append(icon, text);
     if (row.level === 'warn' || row.level === 'error') {
+      const topics = row.feeds?.map(feedChapter) || [row.step === 2 ? 'wan' : row.step === 3 ? 'zeek' : selectedSource()];
+      const help = el('div', undefined, 'guide-links');
+      for (const topic of new Set(topics)) help.append(instructions(topic));
+      text.append(help);
       const button = el('button', 'Edit →');
       button.type = 'button';
       button.setAttribute('aria-label', 'Edit settings for ' + row.title);
@@ -469,6 +520,7 @@
     }
     receipt = null;
     if (e.target.id !== 'ownership' && page <= 2) $('ownership').checked = false;
+    if (e.target.id === 'folder_packets') missingFirewall();
     if (e.target.name === 'source' || e.target.id.endsWith('_app')) {
       updateSource();
       $('findings').hidden = true;

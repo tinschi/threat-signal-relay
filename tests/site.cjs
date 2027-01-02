@@ -16,7 +16,8 @@ assert.ok(source('README.md').includes('](' + funding + ' "PayPal")'));
 const prefix = '/threat-signal-relay/';
 const root = path.resolve(__dirname, '../dist/pages');
 const files = ['index.html','LICENSE','.nojekyll','mark.svg','world.js','globe.js','site.js','site.css',
-               'replay.js','sitemap.xml','builder.png','lcars.png','overview.png','preview.png','setup.png'];
+               'replay.js','sitemap.xml','builder.png','lcars.png','overview.png','preview.png','setup.png',
+               'log-guide.html','log-guide.css','log-guide.js'];
 assert.deepEqual(fs.readdirSync(root).sort(),files.toSorted());
 for(const file of files) {
   const full = path.join(root,file);
@@ -95,6 +96,7 @@ async function check(browser, url) {
   }
   for(const route of ['loki','folder','demo']) {
     await page.click('#paths button[value="'+route+'"]');
+    assert.equal(await page.locator('#log-guide').getAttribute('href'), 'log-guide.html' + (route === 'demo' ? '' : '#' + route));
     assert.ok(await page.locator('#'+route+'-tip').isVisible());
     const cmd = await page.innerText('#commands');
     assert.equal(cmd.includes('--profile sources'),route==='folder');
@@ -129,8 +131,39 @@ async function check(browser, url) {
       await image('small-demo');
     }
   }
+  await page.goto(url + 'log-guide.html');
+  assert.equal(await page.locator('h1').innerText(),'Connect your logs.');
+  const canonical = 'https://tinschi.github.io/threat-signal-relay/log-guide.html';
+  assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),canonical);
+  assert.ok(fs.readFileSync(path.join(root,'sitemap.xml'),'utf8').includes(canonical));
+  const anchors = await page.locator('[id]').evaluateAll(nodes=>nodes.map(node=>node.id));
+  assert.equal(anchors.length,new Set(anchors).size);
+  for (const link of await page.locator('a').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')))) {
+    if (link.startsWith('#')) assert.ok(anchors.includes(link.slice(1)),link);
+    else assert.ok(link==='./'||link.startsWith('https://'),link);
+  }
+  for (const [,id] of source('reporter/wizard.html').matchAll(/href="log-guide\.html#([a-z]+)"/g)) {
+    assert.ok(anchors.includes(id),'Missing wizard guide section: '+id);
+  }
+  for (const width of [1440,1024,901,820,721,680,390,320]) {
+    await page.setViewportSize({width,height:844});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Guide overflow at '+width);
+    if(width===1440||width===390) await image('log-guide-'+width);
+  }
+  for(const id of ['folder','files','loki','pfsense','opnsense','receiver','zeek','suricata','honeypots','wan','checks']) {
+    await page.click('nav a[href="#'+id+'"]');
+    await page.locator('nav a[aria-current][href="#'+id+'"]').waitFor();
+    assert.equal(page.url(),url+'log-guide.html#'+id);
+  }
+  for(const block of await page.locator('pre[data-copy]').all()){
+    const example=await block.locator('code').textContent();
+    await block.locator('button').click();
+    await block.locator('button').filter({hasText:/Copied|Selected/}).waitFor();
+    const value=example.includes('--profile') ? await page.evaluate(()=>getSelection().toString()) : await page.evaluate(()=>window.copiedText);
+    assert.equal(value,example);
+  }
   assert.deepEqual(issues,[]);
-  console.log('Site passed under the project prefix. Tested 12 decisions, local links, setup paths, gallery and 8 widths.');
+  console.log('Site passed under the project prefix. Tested 12 decisions, setup paths, gallery, log guide, copy buttons and 8 widths.');
 }
 (async()=>{
   host.listen(0,'127.0.0.1');

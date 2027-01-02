@@ -1,5 +1,9 @@
 # Connect a WAN log folder
 
+For step-by-step export instructions, open the [log connection guide](https://tinschi.github.io/threat-signal-relay/log-guide.html#folder).
+An [offline copy](../reporter/log-guide.html) ships with the project. Its
+firewall examples assume an existing, trusted syslog receiver.
+
 Use **Log folder** when your firewall or sensors already export logs to the
 Docker host. The optional reader assigns local labels and prepares evidence
 without Loki, a collector plan or a hand-built `events.jsonl`. It never logs in

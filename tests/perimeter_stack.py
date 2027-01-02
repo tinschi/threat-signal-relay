@@ -46,6 +46,15 @@ def check_folder(profile, command):
 
         state = wizard("open")
         assert state["values"]["source"] == "folder" and profile.command in state["folder_command"]
+        with urlopen(base + "/setup/log-guide.html", timeout=5) as response:
+            manual = response.read().decode()
+        assert profile.command + " --profile sources ps" in manual
+        assert code not in manual
+        for directory in ("input", "sources", "collector"):
+            assert f"local/{profile.name}/{directory}/" in manual
+        for path in ("log-guide.css", "log-guide.js"):
+            with urlopen(base + "/setup/" + path, timeout=5) as response:
+                assert response.read()
         draft = state["values"]
         detected = wizard("inspect", values=draft)
         assert detected["interfaces"] == ["outside"] and detected["captures"] == [["capture", "external"]]

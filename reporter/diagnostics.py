@@ -173,8 +173,11 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     summary = Counter()
     checks = Counter()
 
-    def add(level, title, detail, step=1):
-        rows.append(dict(level=level, title=title, detail=detail, step=step))
+    def add(level, title, detail, step=1, *, feeds=()):
+        row = dict(level=level, title=title, detail=detail, step=step)
+        if explain and feeds:
+            row["feeds"] = list(feeds)
+        rows.append(row)
 
     def observe(labels, stamp, line):
         summary["read"] += 1
@@ -192,7 +195,8 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     try:
         streams = receive(cfg, now, directory, get or bounded_reader(), observe)
     except Exception as exc:
-        add("error", "Input unavailable", failure(exc, cfg.source))
+        add("error", "Input unavailable", failure(exc, cfg.source),
+            feeds=exc.feeds if isinstance(exc, FeedError) else ())
         return dict(rows=rows)
     matched = sum(map(len, streams.values()))
     if cfg.source == "folder":
@@ -225,7 +229,7 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
         trace = [] if explain else None
         result = review(cfg, streams, now, checks=checks, trace=trace)
     except BAD_ROW:
-        add("error", "Conflicting evidence", "Check for conflicting Zeek UIDs or reused Cowrie event IDs. Resolve duplicate feeds before continuing.", 3)
+        add("error", "Conflicting evidence", "Check for conflicting Zeek UIDs or reused Cowrie event IDs. Resolve duplicate feeds before continuing.", 3, feeds=("flow", "auth"))
         return dict(rows=rows)
     wan = Wan(cfg, streams.get("wan", []), now)
     # One missing prerequisite should not look like several independent sensor faults.
@@ -259,18 +263,18 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
     elif not packets:
         hint = ("Check filter.log or filterlog.jsonl for inbound blocks" if cfg.source == "folder"
                 else "Check the packet application, job and hostname")
-        add("warn", "No recent firewall packets", "No filterlog rows in the last 15 minutes. " + hint + " or wait for traffic.")
+        add("warn", "No recent firewall packets", "No filterlog rows in the last 15 minutes. " + hint + " or wait for traffic.", feeds=("packet",))
     else:
         header = DECODERS[cfg.packet_format][0]
         valid = [fields for line in packets if (fields := header(line))]
         inbound = [f for f in valid if f[1:] == ("match", "block", "in")]
         count = sum(f[0] == cfg.wan_interface for f in inbound)
         if not valid:
-            add("warn", "Unexpected packet format", "Use raw pfSense-compatible filterlog CSV without the syslog envelope.")
+            add("warn", "Unexpected packet format", "Use raw pfSense-compatible filterlog CSV without the syslog envelope.", feeds=("packet",))
         elif not inbound:
             add("info", "No inbound blocks", "Firewall records arrived, but none have match, block and in. Keep existing protections in place.")
         elif not count:
-            add("warn", "WAN interface mismatch", "Inbound blocks use a different interface. Compare the fifth CSV column with the configured WAN interface.")
+            add("warn", "WAN interface mismatch", "Inbound blocks use a different interface. Compare the fifth CSV column with the configured WAN interface.", feeds=("packet",))
         else:
             add("pass", "Firewall interface", quantity(count, "inbound block") + " matched the selected WAN interface.")
             if can_verify and not result.packets:
@@ -312,14 +316,14 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
                 "completion-stamped records passed the time check.", 3)
         if cfg.source == "folder" and not cfg.folder_alerts:
             add("info" if cfg.dedicated else "warn", "Suricata input excluded",
-                "Only dedicated decoys can contribute AbuseIPDB evidence without IDS alerts.", 3)
+                "Only dedicated decoys can contribute AbuseIPDB evidence without IDS alerts.", 3, feeds=("alert", "auth"))
         elif not alerts:
             hint = ("Check eve.json or suricata.jsonl for supported TCP alerts" if cfg.source == "folder"
                     else "Check alert application and facility")
             add("info" if cfg.auth_host else "warn", "No Suricata alerts",
-                hint + " or wait for an alert. Dedicated decoy evidence is independent.", 1)
+                hint + " or wait for an alert. Dedicated decoy evidence is independent.", 1, feeds=("alert",))
         elif not checks["approved_alerts"]:
-            add("warn", "No supported alerts", "Check Suricata fast format, signature and priority. Alerts less than ten seconds old wait for the next poll.", 3)
+            add("warn", "No supported alerts", "Check Suricata fast format, signature and priority. Alerts less than ten seconds old wait for the next poll.", 3, feeds=("alert",))
         else:
             if checks["correlated"]:
                 add("pass", "Exact alert correlation", quantity(checks["correlated"], "alert") + " matched by addresses, ports, direction and time.", 3)
@@ -337,18 +341,18 @@ def diagnose(cfg, now, directory=INPUT, get=None, *, explain=False):
                 quantity(checks["decoy_connections"], "verified decoy connection") + " in this window.", 3)
             for name in cfg.sensor_ports:
                 if not streams.get("sensor_" + name):
-                    add("warn", name + " feed quiet", "No sensor observations matched. Check the collector and assigned TCP ports.", 3)
+                    add("warn", name + " feed quiet", "No sensor observations matched. Check the collector and assigned TCP ports.", 3, feeds=("sensor_" + name,))
             if result.reasons["Unmatched or invalid decoy observations"]:
-                add("warn", "Decoy correlation", "Check public ports, peer addresses, timing and duplicate Zeek connections.", 3)
+                add("warn", "Decoy correlation", "Check public ports, peer addresses, timing and duplicate Zeek connections.", 3, feeds=("auth",))
         if cfg.auth_host:
             if result.auth_ready:
                 add("pass", "Cowrie heartbeat", f"Ready within {HEARTBEAT // SECOND} seconds. " +
                     quantity(checks["matched_logins"], "failed login") + " matched a unique WAN session.", 3)
             else:
                 add("warn", "Cowrie heartbeat missing", "Check the service and its five-minute warm-up. Use a fresh v1 "
-                    "heartbeat with ready=true. A timestamp on an empty auth.ready file is insufficient. Weak probes wait.", 3)
+                    "heartbeat with ready=true. A timestamp on an empty auth.ready file is insufficient. Weak probes wait.", 3, feeds=("auth",))
             if result.reasons["Rejected authentication records"] or (can_verify and result.reasons["Unmatched authentication events"]):
-                add("warn", "Unusable login evidence", "Check the strict v1 schema, dedicated ports, session start and source port. Never forward credentials.", 3)
+                add("warn", "Unusable login evidence", "Check the strict v1 schema, dedicated ports, session start and source port. Never forward credentials.", 3, feeds=("auth",))
         else:
             add("info", "Login correlation off", "Dedicated decoy ports can still contribute verified connections.", 3)
     detail = dict(inspector=inspect_evidence(trace, result, cfg, now)) if explain else {}

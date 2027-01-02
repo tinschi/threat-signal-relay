@@ -30,13 +30,19 @@ class ConsoleAccess(unittest.TestCase):
         return int(output.getvalue().split()[1])
 
     def test_local_host_required_on_all_reads(self):
-        for path in ("/status.json", "/health", "/metrics", "/", "/setup/", "/tools/", "/test/examples.json"):
+        for path in ("/status.json", "/health", "/metrics", "/", "/setup/", "/tools/", "/test/examples.json",
+                     "/setup/log-guide.html", "/setup/log-guide.js", "/setup/log-guide.css"):
             for hosts in ((), ("example.invalid",), ("localhost", "localhost"), ("localhost.example.invalid",),
                           ("127.0.0.1:0",), ("[::1]:65536",), ("127.0.0.1:8787", "example.invalid")):
                 with self.subTest(path=path, hosts=hosts):
                     self.assertEqual(self.request(path, *hosts), 403)
             for host in ("127.0.0.1:8787", "localhost", "LOCALHOST:4567", "[::1]:8787"):
                 self.assertEqual(self.request(path, host), 200)
+
+    def test_monitoring_only_cannot_access_setup_guide_or_helpers(self):
+        with patch.object(server, "perimeter", server.Perimeter("inside", "lan")):
+            for ext in ("html", "css", "js"):
+                self.assertEqual(self.request("/setup/log-guide." + ext, "localhost"), 403)
 
     @patch.object(server.wizard, "handle", return_value={"ok": True})
     def test_setup_still_requires_matching_origin(self, handle):

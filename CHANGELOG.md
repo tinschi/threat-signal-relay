@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.15 — 2027-01-02
+
+- Add step-by-step log connection guides in Setup, on the project site and in the offline archive.
+- Show input-specific help, copyable commands and links to the relevant chapters when source checks fail.
+- Document existing syslog receivers, labelled feeds, WAN snapshots and sensor exports. No new listener or service is installed.
 - Clarify community support and add an optional PayPal link on GitHub and the project website.
 
 ## 0.14 — 2027-01-02

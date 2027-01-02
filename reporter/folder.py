@@ -218,15 +218,15 @@ def feed(cfg, now):
     with stream:
         meta = header(stream, now)
         files = meta["files"]
-        issues = []
+        issues = {}
         for key in required:
             if key not in files:
-                issues.append("Missing " + " or ".join(FILENAMES[key]) + ".")
+                issues[key] = "Missing " + " or ".join(FILENAMES[key]) + "."
             elif files[key]["problem"]:
                 info = files[key]
-                issues.append(info["file"] + " · " + PROBLEMS[info["problem"]])
+                issues[key] = info["file"] + " · " + PROBLEMS[info["problem"]]
         if issues:
-            raise FeedError(" ".join(issues) + " Check the selected files in the WAN log folder.")
+            raise FeedError(" ".join(issues.values()) + " Check the selected files in the WAN log folder.", feeds=issues)
         marker, pulses, seen = None, {}, Counter()
         for raw in stream:
             require(len(raw) <= 32768 and raw.endswith(b"\n"))

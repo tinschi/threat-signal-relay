@@ -116,6 +116,8 @@ article p,.footnote,figcaption { font-size: 14px }
 .split>div { min-width: 0 }
 .split p { margin: 18px 0 }
 .textlink { font-weight: 560 }
+.setup-links { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: baseline }
+.setup-links a:last-child { color: var(--soft); font-size: 14px }
 .terminal { margin: 20px 0; background: #050b12; border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
 .terminal>div { padding: 10px 20px; background: var(--panel) }
 .terminal .micro { color: var(--faint); font-size: 11px }
