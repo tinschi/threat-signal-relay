@@ -1,0 +1,28 @@
+// Read only the filtered output from bin/tsr.js --format jsonl.
+// TSR_LOG_FILE must point at one UTF-8 JSONL file, never at the raw firewall log.
+loki.source.file "tsr" {
+  targets = [
+    { __path__ = sys.env("TSR_LOG_FILE"), job = "tsr" },
+  ]
+  forward_to = [loki.process.tsr.receiver]
+}
+
+loki.process "tsr" {
+  stage.json {
+    expressions = { event_time = "time" }
+  }
+  stage.timestamp {
+    source = "event_time"
+    format = "RFC3339Nano"
+  }
+  stage.label_drop {
+    values = ["filename"]
+  }
+  forward_to = [loki.write.tsr.receiver]
+}
+
+loki.write "tsr" {
+  endpoint {
+    url = sys.env("TSR_LOKI_PUSH_URL")
+  }
+}

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Setup · ThreatSignalRelay</title>
+  <link rel="icon" href="/tools/src/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/theme.css">
+  <script src="/src/theme.js"></script>
+  <link rel="stylesheet" href="/console.css">
+  <link rel="stylesheet" href="/setup/wizard.css">
+  <link rel="stylesheet" href="/test.css">
+  <script defer src="/test.js"></script>
+  <script defer src="/setup/wizard.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.22</small></a>
+      <nav aria-label="Workspace"><a href="/">Reporter</a><a href="/tools/#overview">Tactical overview</a>
+        <a href="/tools/#reports">Grafana exports</a><a href="/setup/" aria-current="page">Setup</a></nav>
+      <div class="theme-switch" hidden></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Enable JavaScript or run the terminal setup instead.</noscript>
+    <section class="unlock" id="access">
+      <div class="symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg></div>
+      <h1>Set up your reporter</h1>
+      <p>Check your feeds, verify WAN evidence and save a preview. This wizard cannot enable delivery or accept API keys.</p>
+      <a class="help-link" href="log-guide.html" target="_blank" rel="noopener noreferrer">How do I connect my logs? ↗</a>
+      <div class="instruction"><b>1</b><div><h2>Run this command on the Docker host</h2>
+        <div class="command"><code id="command">docker compose run --rm setup web</code><button type="button" class="quiet" id="copy">Copy</button></div>
+        <p>In the project directory, enter your trusted Loki base URL when prompted or press Enter for a local file.</p>
+      </div></div>
+      <div class="instruction"><b>2</b><div>
+        <h2>Open the private link from the terminal</h2>
+        <p>It expires in 20 minutes. You can also paste the setup code here.</p>
+        <form id="unlock" autocomplete="off">
+          <input type="password" id="code" aria-label="Temporary setup code" placeholder="Temporary setup code" autocomplete="off" required maxlength="32">
+          <button class="button" id="enter">Unlock setup</button>
+        </form>
+      </div></div>
+      <p role="alert" id="access-error"></p>
+      <a class="backlink" href="/">← Back to reporter</a>
+    </section>
+
+    <div id="workspace" hidden>
+      <div class="heading">
+        <div><h1>Reporter setup</h1><p>Verify one WAN boundary at a time.</p></div>
+        <div class="session"><span id="expires"></span><button class="quiet" id="close" type="button">End session</button></div>
+      </div>
+      <div class="callout warn" id="locked" hidden>Live delivery is already enabled. You can test different settings here without changing the worker.
+        To save, return each active destination to preview in the terminal and request a new link.</div>
+      <div class="workspace-grid">
+        <aside>
+          <div class="steps" aria-label="Setup progress">
+            <button type="button" data-step="1"><i>1</i><span>Input source<small>Feed and labels</small></span></button>
+            <button type="button" data-step="2"><i>2</i><span>WAN ownership<small>Addresses and exclusions</small></span></button>
+            <button type="button" data-step="3"><i>3</i><span>Evidence<small>Zeek and honeypots</small></span></button>
+            <button type="button" data-step="4"><i>4</i><span>Check &amp; save<small>Review your preview</small></span></button>
+          </div>
+          <div class="aside-note">
+            <span class="badge" id="mode">Preview only</span>
+            <p>Checks never submit records. No addresses, raw lines or credentials appear in the results.</p>
+          </div>
+        </aside>
+        <form id="wizard" autocomplete="off" novalidate>
+          <section class="sheet">
+            <div class="step" id="page1">
+              <h2>Where do your logs come from?</h2>
+              <p>Use a trusted collector. The reporter reads its own feed, separate from browser imports.</p>
+              <div class="choices" id="input-options">
+                <label><input id="folder" type="radio" name="source" value="folder"><span>Log folder<small>Read original log files</small></span></label>
+                <label><input id="files" type="radio" name="source" value="files"><span>Local file<small>Rolling events.jsonl snapshot</small></span></label>
+                <label><input id="loki" type="radio" name="source" value="loki"><span>Grafana Loki<small>Read from an existing instance</small></span></label>
+              </div>
+              <div class="source-row"><div><b id="source-name"></b><p id="source-hint"></p></div>
+                <button class="quiet" id="inspect" type="button">Inspect source</button>
+              </div>
+              <details id="source-guide">
+                <summary>How do I connect my logs?<span id="guide-name"></span></summary>
+                <div id="folder-guide" hidden>
+                  <ol>
+                    <li>Collect logs from one trusted WAN. Use an existing syslog receiver for <a href="log-guide.html#pfsense" target="_blank" rel="noopener noreferrer">pfSense</a> or <a href="log-guide.html#opnsense" target="_blank" rel="noopener noreferrer">OPNsense</a>. TSR does not listen for syslog.</li>
+                    <li>Publish original records in <code>local/sources/</code> on the Docker host. Give UID 10001 read access. Keep the last 33 minutes, including rotation overlap.</li>
+                  </ol>
+                  <dl>
+                    <dt>DShield</dt><dd><a href="log-guide.html#receiver" target="_blank" rel="noopener noreferrer">filter.log</a> with timestamped firewall blocks</dd>
+                    <dt>AbuseIPDB</dt><dd><a href="log-guide.html#zeek" target="_blank" rel="noopener noreferrer">conn.log</a> with Zeek JSON plus <a href="log-guide.html#suricata" target="_blank" rel="noopener noreferrer">eve.json</a> or <a href="log-guide.html#honeypots" target="_blank" rel="noopener noreferrer">dedicated decoys</a></dd>
+                    <dt>Dynamic WAN</dt><dd><a href="log-guide.html#wan" target="_blank" rel="noopener noreferrer">wan.jsonl</a> with address snapshots</dd>
+                  </dl>
+                  <ol start="3"><li>Start the reader from the project directory. Allow up to 30 seconds, then inspect the files and counts.</li></ol>
+                  <div class="command"><code id="folder-command"></code><button type="button" class="quiet" id="folder-copy">Copy</button></div>
+                </div>
+                <div id="files-guide" hidden>
+                  <ol>
+                    <li>For raw firewall or sensor logs, choose <b>Log folder</b>. Use <b>Local file</b> for collector-labelled JSONL.</li>
+                    <li>Publish <code>local/input/events.jsonl</code> on the Docker host, readable by UID 10001. Each row needs <code>time_ns</code>, <code>labels</code> and <code>line</code>.</li>
+                    <li>Replace a complete 33-minute snapshot with a final newline. Inspect the labels and compare them with your collector. The optional collector kit is on Evidence.</li>
+                  </ol>
+                </div>
+                <div id="loki-guide" hidden>
+                  <ol>
+                    <li>Use a trusted read-only Loki base URL reachable from the reporter container. Only the terminal can authorize it.</li>
+                    <li>Check recent raw events in Grafana Explore. Compare <code>job</code>, <code>application</code> and <code>hostname</code>. Alerts and WAN snapshots also need <code>facility</code>.</li>
+                    <li>Review application labels below, then inspect the source. Dashboard summaries cannot establish evidence.</li>
+                  </ol>
+                </div>
+                <div class="guide-actions">
+                  <a id="guide-chapter" target="_blank" rel="noopener noreferrer">Step-by-step guide ↗</a>
+                  <button type="button" class="quiet" id="guide-retry">Inspect again</button>
+                </div>
+              </details>
+              <a class="help-link" id="loki-locked" href="log-guide.html#loki" target="_blank" rel="noopener noreferrer" hidden>How to authorize Grafana Loki ↗</a>
+              <div id="folder-details" hidden>
+                <p id="folder-state" role="status"></p>
+                <div id="folder-files"></div>
+                <div id="folder-suggestion" class="source-row" hidden>
+                  <div><b>Suggested inputs</b><p id="folder-plan"></p></div>
+                  <button type="button" class="quiet" id="folder-apply">Use suggestions</button>
+                </div>
+                <div id="folder-missing" class="input-help" hidden></div>
+                <label class="tick"><input id="folder_packets" type="checkbox"><span>Use firewall blocks for SANS DShield<small>Requires filter.log or filterlog.jsonl</small></span></label>
+              </div>
+              <div id="findings" hidden>
+                <p id="found" role="status"></p><div id="suggestions"></div>
+              </div>
+              <h3 id="firewall-heading">Firewall labels</h3>
+              <p id="firewall-help">Match the collector labels exactly. Only select a WAN interface you have verified.</p>
+              <div class="fields">
+                <label class="external-label">Firewall job<input id="firewall_job" required></label>
+                <label class="external-label">Firewall hostname<input id="firewall_host" placeholder="Collector hostname label" required></label>
+                <label>WAN interface<input id="wan_interface" placeholder="Interface from filterlog" required></label>
+                <label class="external-label">Facility<input id="facility" required></label>
+              </div>
+              <div id="interfaces" hidden></div>
+              <details id="advanced" class="external-label">
+                <summary>Application and sensor labels</summary>
+                <div class="fields">
+                  <label>Firewall application<input id="filter_app" required></label>
+                  <label>WAN application<input id="wan_app" required></label>
+                  <label>Suricata application<input id="alert_app" required></label>
+                  <label>Zeek application<input id="zeek_app" required></label>
+                  <label>Zeek job<input id="zeek_job" required></label>
+                  <label>Cowrie application<input id="auth_app" required></label>
+                  <label>Cowrie job<input id="auth_job" required></label>
+                </div>
+              </details>
+            </div>
+
+            <div class="step" id="page2" hidden>
+              <h2>Which WAN addresses do you own?</h2>
+              <p>Use the address seen on the public side of your firewall. An interface label alone cannot establish ownership.</p>
+              <div class="choices">
+                <label><input type="radio" name="wan" id="dynamic"><span>Dynamic WAN<small>Match address snapshots</small></span></label>
+                <label><input type="radio" name="wan" id="static"><span>Static WAN<small>Enter exact public addresses</small></span></label>
+              </div>
+              <p id="dynamic-info" class="callout">Send WAN_TARGETS_V1 snapshots from the trusted firewall. Two identical snapshots must bracket each observation, at most 180 seconds apart.</p>
+              <a class="help-link" href="log-guide.html#wan" target="_blank" rel="noopener noreferrer">How to verify WAN ownership ↗</a>
+              <label id="fixed-list">Public WAN addresses
+                <textarea id="wan_addresses" rows="3" placeholder="One IPv4 or IPv6 address per line" spellcheck="false"></textarea>
+                <small>Up to 16 addresses you control. No subnets.</small>
+              </label>
+              <h3>Protect trusted sources</h3>
+              <label>Excluded addresses or networks <small>Optional</small>
+                <textarea id="exclusions" rows="4" placeholder="One address or CIDR network per line" spellcheck="false"></textarea>
+              </label>
+              <p>Include your other addresses, service providers and authorized scanners. You can also use a comma-separated list.</p>
+              <label class="tick"><input type="checkbox" id="ownership"><span>I verified the WAN interface, address source and exclusions.</span></label>
+            </div>
+
+            <div class="step" id="page3" hidden>
+              <h2>What evidence can you provide?</h2>
+              <p>Inbound WAN blocks can qualify for SANS DShield. A blocked SYN alone cannot provide a completed handshake for AbuseIPDB.</p>
+              <div class="guide-links">
+                <a href="log-guide.html#zeek" target="_blank" rel="noopener noreferrer">Zeek ↗</a>
+                <a href="log-guide.html#suricata" target="_blank" rel="noopener noreferrer">Suricata ↗</a>
+                <a href="log-guide.html#honeypots" target="_blank" rel="noopener noreferrer">Honeypot logs ↗</a>
+              </div>
+              <label class="switch"><input id="zeek" type="checkbox"><span>Check Zeek WAN sessions<small>Required for AbuseIPDB. Optional for DShield.</small></span></label>
+              <div id="zeek-fields">
+                <label class="tick" id="alert-source" hidden><input id="folder_alerts" type="checkbox"><span>Use Suricata alerts<small>Requires eve.json or suricata.jsonl. Turn off for decoy-only correlation.</small></span></label>
+                <div class="fields">
+                  <label class="external-label">Zeek hostname<input id="zeek_host" placeholder="Hostname label" required></label>
+                  <label>Capture node<input id="zeek_node" placeholder="capture_node" required></label>
+                  <label>Capture interface<input id="zeek_interface" placeholder="capture_interface" required></label>
+                </div>
+                <p>Use the WAN capture point before address translation. Each alert must match one complete TCP handshake.</p>
+                <p id="folder-zeek" hidden>Confirm the capture node and interface for this dedicated conn.log. The reader fills missing capture fields from your selection. Existing metadata must match.</p>
+                <h3>Dedicated honeypot ports</h3>
+                <p>Optional. List public TCP ports assigned exclusively to decoys. Leave ordinary services out. Separate ports with commas.</p>
+                <label>Zeek only · any TCP honeypot<input id="decoy_ports" placeholder="For example 22, 23, 8080"></label>
+                <details id="sensor-config">
+                  <summary>Require matching honeypot logs</summary>
+                  <p>Every finding on these ports needs a matching sensor observation, including Suricata alerts. Assign each port once. Leave unused adapters blank.</p>
+                  <div class="fields">
+                    <label>Cowrie<input id="cowrie-ports" placeholder="22, 23"></label>
+                    <label>OpenCanary<input id="opencanary" placeholder="8080"></label>
+                    <label>Heralding<input id="heralding" placeholder="21"></label>
+                    <label>Dionaea<input id="dionaea" placeholder="445"></label>
+                    <label>Conpot<input id="conpot" placeholder="502"></label>
+                    <label>T-Pot<input id="tpot" placeholder="2222"></label>
+                  </div>
+                </details>
+                <label class="switch"><input id="cowrie" type="checkbox"><span>Correlate failed logins<small>Sanitized Cowrie or T-Pot Cowrie events. Check service health and allow five minutes after a restart.</small></span></label>
+                <div id="auth-fields">
+                  <label class="external-label">Cowrie hostname<input id="auth_host" required></label>
+                  <p id="folder-login" hidden>Assign native login ports under Cowrie or T-Pot above and provide auth.ready. Other selected login ports use the sanitized auth.jsonl feed. See the private kit for service health.</p>
+                  <fieldset id="auth_ports"><legend>Dedicated authentication ports</legend>
+                    <label class="tick"><input type="checkbox" id="ssh">SSH · 22</label>
+                    <label class="tick"><input type="checkbox" id="telnet">Telnet · 23</label>
+                  </fieldset>
+                  <p class="callout warn">Only select dedicated decoys. A verified connection can count as a weak probe. Three correlated failures on one protocol within five minutes take priority. Never forward credentials.</p>
+                </div>
+              </div>
+              <div id="limits">
+                <h3>AbuseIPDB reporting limits</h3>
+                <div class="fields">
+                  <label>Minimum distinct destination ports<input type="number" id="scan_ports" required min="1" max="65535"></label>
+                  <label>AbuseIPDB attempts per 24h<input type="number" id="daily_limit" required min="1" max="1000"></label>
+                </div>
+                <p>Scans require 2 ports by default. Repeated hits on one port count once per source and WAN target. This also applies to decoy probes. Verified login failures and exploit alerts have separate rules.</p>
+                <p class="callout warn" id="single-port" role="status" hidden>With a threshold of 1, a single verified scan alert or dedicated decoy connection can qualify after the five-minute wait. Check for legitimate traffic in preview.</p>
+              </div>
+              <button type="button" class="test-button" id="test-draft">▷ &nbsp; Test these settings</button>
+              <button type="button" class="quiet" id="kit">Download collector kit ↓</button>
+              <p>Try synthetic events before connecting a feed. Run checks separately to verify your real sources.</p>
+              <p id="kit-help">The private kit includes your labels, required files, an Alloy example and a WAN snapshot script for dynamic BSD firewalls.</p>
+            </div>
+
+            <div class="step" id="page4" hidden>
+              <div class="title"><h2>Source checks</h2><button class="quiet" id="again" type="button">Check again</button></div>
+              <p id="check-summary" role="status"></p>
+              <div id="counters" class="counters" hidden></div>
+              <section id="inspector" hidden aria-label="Evidence inspector"></section>
+              <div id="checks"></div>
+              <details id="draft-support" hidden>
+                <summary>Support report for these checks</summary>
+                <p>Review before sharing. Only this draft's input type, version and predefined findings are included. No raw evidence, labels or setup codes.</p>
+                <textarea id="draft-data" rows="6" readonly spellcheck="false" aria-label="Draft support report JSON"></textarea>
+                <button type="button" class="quiet" id="copy-draft">Copy JSON</button>
+                <span id="draft-result" role="status"></span>
+              </details>
+              <div id="save-note">
+                <p id="save-help"></p>
+                <label class="tick" id="warning-box" hidden><input type="checkbox" id="ack"><span>I reviewed the warnings. Missing evidence will remain on hold.</span></label>
+              </div>
+            </div>
+
+            <div id="problem" role="alert" hidden></div>
+            <div class="actions">
+              <button type="button" class="quiet" id="back">Back</button>
+              <span id="busy" role="status"></span>
+              <button type="submit" class="button" id="next">Continue →</button>
+            </div>
+          </section>
+        </form>
+      </div>
+    </div>
+    <section id="done" class="unlock" hidden>
+      <div class="symbol" aria-hidden="true">✓</div><h1>Preview settings saved</h1>
+      <p>The worker will pick up your settings on its next poll. No delivery was enabled. This private setup link has expired.</p>
+      <a class="button" href="/">Open reporter →</a>
+    </section>
+  </main>
+</body>
+</html>

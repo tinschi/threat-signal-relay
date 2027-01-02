@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Reporter · ThreatSignalRelay</title>
+  <link rel="icon" href="/tools/src/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/theme.css">
+  <script src="/src/theme.js"></script>
+  <link rel="stylesheet" href="/console.css">
+  <link rel="stylesheet" href="/test.css">
+  <script defer src="/test.js"></script>
+  <script defer src="/console.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="/"><img src="/tools/src/mark.svg" alt="" width="34" height="34"><b>ThreatSignal<span>Relay</span></b><small>v0.22</small></a>
+      <nav aria-label="Workspace">
+        <a href="/" aria-current="page">Reporter</a><a href="/tools/#overview">Tactical overview</a>
+        <a href="/tools/#reports">Grafana exports</a><a href="/setup/" id="guide">Setup</a>
+      </nav>
+      <div class="theme-switch" hidden></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <div><h1>Reporter</h1><p id="stamp">Reading local worker status…</p></div>
+      <div class="test-actions">
+        <span class="badge" id="status" role="status">Starting</span>
+        <button id="examples-open" class="test-button" type="button">▷ &nbsp; Test mode</button>
+      </div>
+    </div>
+    <p id="examples-error" role="alert" hidden></p>
+    <section class="notice" id="intro">
+      <div><h2 id="intro-title">Connect your evidence sources</h2>
+        <p id="intro-text">Start with a trusted log feed. Both destinations start in preview. No API keys required.</p></div>
+      <a class="button" id="start" href="/setup/">Set up reporter →</a>
+    </section>
+    <div class="cards">
+      <section>
+        <div class="title"><h2>AbuseIPDB</h2><span class="badge" id="abuseipdb">Preview</span></div>
+        <div class="numbers">
+          <div><strong id="abuse_ready">—</strong><small>Eligible sources</small></div>
+          <div><strong id="confirmed">—</strong><small>API confirmed · 24h</small></div>
+        </div>
+        <p id="abuse-note">Requires a verified TCP handshake and an approved alert or dedicated decoy evidence.</p>
+      </section>
+      <section>
+        <div class="title"><h2>SANS DShield</h2><span class="badge" id="dshield">Preview</span></div>
+        <div class="numbers">
+          <div><strong id="dshield_ready">—</strong><small>Eligible packets</small></div>
+          <div><strong id="transported">—</strong><small>HTTP delivered · 24h</small></div>
+        </div>
+        <p id="sans-note">Only qualifying inbound WAN blocks. HTTP delivery does not confirm database ingestion.</p>
+      </section>
+    </div>
+    <div class="strip">
+      <span>WAN ownership <b id="wan">—</b></span><span>Zeek WAN <b id="zeek">—</b></span>
+      <span>Cowrie feed <b id="cowrie">Off</b></span><span>Queued packets <b id="queued">—</b></span>
+      <span>Failed · 24h <b id="failed">—</b></span><span>Uncertain · 24h <b id="uncertain">—</b></span>
+    </div>
+    <details id="health">
+      <summary>System health <span id="health-summary"></span></summary>
+      <p id="health-note"></p>
+      <div id="health-list"></div>
+      <p id="monitor-help"></p>
+    </details>
+    <details id="doctor" hidden>
+      <summary>Troubleshoot <span id="doctor-summary"></span></summary>
+      <div id="doctor-list"></div>
+      <div class="support">
+        <div>
+          <h2>Support report</h2>
+          <p>Review before sharing. Includes the version, input type, delivery modes and findings. No addresses, raw logs or credentials. Nothing is uploaded.</p>
+        </div>
+        <button id="copy-doctor" class="test-button" type="button">Copy JSON</button>
+      </div>
+      <textarea id="doctor-data" rows="6" readonly spellcheck="false" aria-label="Support report JSON"></textarea>
+      <p><span id="copy-result" role="status"></span> <a id="doctor-guide" href="/setup/log-guide.html#doctor">Terminal and SSH checks →</a></p>
+    </details>
+    <div class="cards secondary">
+      <section>
+        <div class="title"><h2>AbuseIPDB decisions</h2><small>Latest poll</small></div>
+        <div id="examples" class="rows"></div>
+        <p>Weak probes wait five minutes. Three correlated failures on one protocol within five minutes take priority. A reviewed exploit ranks highest.</p>
+      </section>
+      <section>
+        <div class="title"><h2>Held or excluded</h2><small>Latest poll</small></div>
+        <div id="reasons" class="rows"></div>
+        <p>Reasons count different checks. One source can appear in more than one group.</p>
+      </section>
+    </div>
+    <section class="hint">
+      <h2>Why a firewall block can be useful on its own</h2>
+      <p>A firewall that blocks the first SYN is doing its job. That packet can qualify for DShield.
+        TSR requires a completed TCP handshake for AbuseIPDB. A separate, isolated honeypot can observe
+        connections and failed logins. A handshake alone cannot prove brute force. Keep your firewall protections in place.</p>
+    </section>
+    <details id="setup">
+      <summary>Setup and delivery commands</summary>
+      <ol>
+        <li><b>Use original log files</b><p>Optional. Put trusted WAN logs in local/sources/ and start the isolated reader. Skip this step if you have Loki or events.jsonl.</p>
+          <code>docker compose --profile sources up -d --build</code></li>
+        <li><b>Check your sources</b><p>Run this command in the project directory and open the temporary link. Choose a trusted feed, verify the labels and review evidence before saving. For terminal-only setup use setup folder for native logs or setup for other inputs.</p>
+          <code>docker compose run --rm setup web</code></li>
+        <li><b>Review the preview</b><p>Verify WAN ownership, interfaces, timestamps, authorized scanners and your other addresses. AbuseIPDB needs Zeek. The sanitized Cowrie feed is optional. Demo events and browser imports never enter the reporter.</p></li>
+        <li><b>Enable one destination at a time</b><p>Run only the command you intend to use. Entering credentials enables real submissions on the next poll without another prompt. To stop one destination, replace <em>enable</em> with <em>preview</em>.</p>
+          <code>docker compose run --rm setup enable abuseipdb</code>
+          <code>docker compose run --rm setup enable dshield</code></li>
+      </ol>
+    </details>
+  </main>
+  <footer class="wrap"><span>Observe. Correlate. Report.</span><span>Read-only console · <a href="/LICENSE">AGPL v3</a></span></footer>
+</body>
+</html>

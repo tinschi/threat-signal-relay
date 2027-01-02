@@ -1,0 +1,103 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Shared by the reporter, setup, tactical tools, handbook and public site. */
+:root {
+  color-scheme: dark;
+  --bg: #131516;
+  --card: #202324;
+  --deep: #191b1c;
+  --surface: #161819;
+  --line: #343839;
+  --border: #515857;
+  --hover: #2b3030;
+  --track: #383e3d;
+  --text: #f2f4f3;
+  --muted: #b1bcba;
+  --neutral: #c2cecc;
+  --green: #71d578;
+  --green-hover: #91e597;
+  --on-green: #102411;
+  --green-bg: #1c3323;
+  --green-line: #417248;
+  --amber: #ffac50;
+  --amber-bg: #392b1c;
+  --amber-line: #865927;
+  --violet: #b69be9;
+  --error: #ff958d;
+  --error-bg: #452320;
+  --sea: #121618;
+  --land: #3c4443;
+  --map-dot: #ffac50;
+  --map-edge: #ffe2af;
+  --halo: #223327;
+  --wash: #19201b;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eff1ef;
+  --card: #fff;
+  --deep: #fff;
+  --surface: #f5f7f5;
+  --line: #d7ddda;
+  --border: #9daaa3;
+  --hover: #e6ebe7;
+  --track: #e2e8e4;
+  --text: #191e1e;
+  --muted: #556160;
+  --neutral: #506663;
+  --green: #207235;
+  --green-hover: #155928;
+  --on-green: #fff;
+  --green-bg: #e2f2e4;
+  --green-line: #83b68a;
+  --amber: #a64e07;
+  --amber-bg: #fff1dd;
+  --amber-line: #d39955;
+  --violet: #7354a4;
+  --error: #ac2926;
+  --error-bg: #ffebe8;
+  --sea: #f1f4f2;
+  --land: #ccd6cf;
+  --map-dot: #c26208;
+  --map-edge: #7d3700;
+  --halo: #ddeade;
+  --wash: #f5f7f3;
+}
+.theme-switch:not([hidden]) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.theme-switch button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--muted);
+}
+.theme-switch button:not(:disabled):hover { background: var(--hover); color: var(--text) }
+.theme-switch button[aria-pressed=true]:enabled {
+  background: var(--green-bg);
+  color: var(--green);
+  border-color: var(--green-line);
+}
+.theme-switch button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px }
+.theme-switch svg {
+  width: 18px; height: 18px;
+  stroke: currentColor; fill: none; stroke-width: 1.8;
+  stroke-linejoin: round; stroke-linecap: round;
+}
+.theme-switch [aria-pressed=true] svg { fill: currentColor }
+@media (pointer:coarse) {
+  .theme-switch button { width: 44px; min-height: 44px }
+}
+@media print { .theme-switch:not([hidden]) { display: none } }

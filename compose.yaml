@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+x-tsr: &tsr
+  build: .
+  image: threat-signal-relay:0.22
+  environment: &tsr-env
+    TSR_PROFILE: "${TSR_PROFILE:-}"
+    TSR_ZONE: "${TSR_ZONE:-wan}"
+    TSR_PORT: "${TSR_PORT:-8787}"
+    TSR_PROJECT: "${COMPOSE_PROJECT_NAME:-}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+  volumes:
+    - state:/var/lib/tsr
+
+services:
+  reporter:
+    <<: *tsr
+    restart: unless-stopped
+    networks: [console]
+    environment:
+      <<: *tsr-env
+      TSR_CONSOLE_PEERS: "${TSR_CONSOLE_PEERS:-}"
+    ports:
+      - "127.0.0.1:${TSR_PORT:-8787}:8787"
+    volumes:
+      - state:/var/lib/tsr
+      - ./local/${TSR_PROFILE:-.}/input:/var/lib/tsr-input:ro
+      - ./local/${TSR_PROFILE:-.}/monitor:/monitor:ro
+      - intel:/intel:ro
+      - prepared:/prepared:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8787/health',timeout=3).close()"]
+      start_period: 10s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  sources:
+    <<: *tsr
+    profiles: [sources]
+    restart: unless-stopped
+    network_mode: none
+    entrypoint: ["python", "-m", "reporter.folder"]
+    volumes:
+      - ./local/${TSR_PROFILE:-.}/sources:/sources:ro
+      - prepared:/prepared
+  setup:
+    <<: *tsr
+    profiles: [tools]
+    network_mode: none
+    entrypoint: ["python", "-m", "reporter.setup"]
+  intel:
+    <<: *tsr
+    profiles: [tools]
+    volumes:
+      - intel:/intel
+      - ./local/${TSR_PROFILE:-.}/context:/context:ro
+    entrypoint: ["python", "-m", "reporter.intelligence"]
+  geoip:
+    <<: *tsr
+    profiles: [tools]
+    volumes:
+      - city:/var/lib/tsr
+    working_dir: /var/lib/tsr
+    entrypoint: ["python", "/opt/tsr/bin/geoip.py"]
+
+networks:
+  console:
+    driver: bridge
+
+volumes:
+  state:
+  city:
+  intel:
+  prepared:

@@ -1,0 +1,321 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Connect firewall and sensor logs · ThreatSignalRelay</title>
+  <meta name="description" content="Connect pfSense, OPNsense, Zeek, Suricata and honeypots to ThreatSignalRelay through a Docker log folder, JSONL or Grafana Loki. Verify your logs in preview.">
+  <link rel="stylesheet" href="../src/theme.css">
+  <script src="../src/theme.js"></script>
+  <link rel="stylesheet" href="log-guide.css">
+  <script defer src="log-guide.js"></script>
+</head>
+<body>
+<a class="skip" href="#start">Skip to instructions</a>
+<header><div class="wrap"><a class="brand" href="#start">ThreatSignal<span>Relay</span></a><span>Operator guide</span><div class="theme-switch" hidden></div></div></header>
+<div class="wrap columns">
+  <nav aria-label="Log guide chapters">
+    <strong>Get started</strong>
+    <a href="#start">Choose an input</a>
+    <a href="#folder">Log folder &amp; Docker</a>
+    <a href="#files">Local file</a>
+    <a href="#loki">Grafana Loki</a>
+    <strong>Connect a source</strong>
+    <a href="#firewall">Firewall logs</a>
+    <a href="#pfsense">pfSense</a>
+    <a href="#opnsense">OPNsense</a>
+    <a href="#receiver">Existing syslog receiver</a>
+    <a href="#fortigate">FortiGate · import</a>
+    <a href="#ufw">UFW · import</a>
+    <a href="#zeek">Zeek</a>
+    <a href="#suricata">Suricata</a>
+    <a href="#honeypots">Honeypots</a>
+    <a href="#wan">WAN addresses</a>
+    <strong>Verify</strong>
+    <a href="#doctor">Diagnostics &amp; SSH</a>
+    <a href="#checks">Checks &amp; fixes</a>
+  </nav>
+  <main id="start">
+    <div class="eyebrow">Reporter setup</div>
+    <h1>Connect your logs.</h1>
+    <p class="lead">Start with one trusted WAN. Follow a record from its source to the Docker host, then check what the reporter can actually use.</p>
+    <div class="paths">
+      <a href="#folder"><b>Log folder</b>Original files from your firewall or sensors. Start here if you are new to TSR.</a>
+      <a href="#files"><b>Local file</b>A collector already prepares labelled events in one JSONL file.</a>
+      <a href="#loki"><b>Grafana Loki</b>Your collector already stores the original evidence in Loki.</a>
+    </div>
+    <h2>Which logs do I need?</h2>
+    <dl>
+      <dt>SANS DShield</dt>
+      <dd>Start with logged inbound WAN blocks from <a href="#firewall">pfSense or compatible OPNsense filterlog</a>. Zeek is optional for this path.</dd>
+      <dt>AbuseIPDB</dt>
+      <dd>Use a <a href="#zeek">Zeek</a> connection plus an eligible <a href="#suricata">Suricata</a> alert or a verified <a href="#honeypots">dedicated decoy</a>. A firewall block alone cannot show a completed TCP handshake.</dd>
+      <dt>Both destinations</dt>
+      <dd>Combine the feeds and confirm <a href="#wan">WAN ownership</a>. Keep both in preview. On an existing installation, pause live delivery before changing inputs.</dd>
+    </dl>
+    <p class="note">TSR reads exported records. It does not log in to your devices or listen for syslog. Browser imports, FortiGate and UFW dashboard data cannot feed the reporter. These instructions use synthetic test cases. Verify your firmware and export format locally.</p>
+
+    <section id="folder">
+      <div class="eyebrow">Input 01</div>
+      <h2>Log folder on the Docker host</h2>
+      <p>Run Compose commands from the extracted project directory on the Docker host. Examples assume Docker Compose v2. Each additional WAN needs its own project and folder.</p>
+      <ol>
+        <li>Create a private <code>local/sources/</code> directory. The reader mounts it read-only at <code>/sources</code>. Allow container UID 10001 to traverse the directory and read the selected files, including new files after rotation. On Linux, grant only the needed group or ACL access. Account for user mapping on rootless Docker.</li>
+        <li>Use an existing receiver or trusted file exporter to publish only the files below. If the receiver runs elsewhere, use its protected transfer job to stage complete files on the Docker host. A folder on the browser computer is invisible to a remote Docker host.</li>
+      </ol>
+      <dl>
+        <dt><code>filter.log</code></dt><dd><a href="#firewall">Firewall</a> messages with the original timestamp and CSV body.</dd>
+        <dt><code>conn.log</code></dt><dd><a href="#zeek">Zeek</a> connection JSON, one record per line.</dd>
+        <dt><code>eve.json</code></dt><dd><a href="#suricata">Suricata</a> EVE JSON with TCP alerts.</dd>
+        <dt><code>wan.jsonl</code></dt><dd>Required for <a href="#wan">dynamic WAN</a> ownership.</dd>
+        <dt>Sensor files</dt><dd>Optional <a href="#honeypots">dedicated decoy logs</a> and service health.</dd>
+      </dl>
+      <ol start="3">
+        <li>Start the isolated reader and reporter. For a named WAN, use the commands from that profile's wizard or include its <code>--env-file</code> on every Compose command.
+          <pre data-copy><code>docker compose --profile sources up -d --build
+docker compose --profile sources ps</code></pre>
+        </li>
+        <li>On first setup, request a private setup link. Press Enter for local input. If a Loki address is already saved, enter <code>-</code> to use local files only. A new link replaces the previous session.
+          <pre data-copy><code>docker compose run --rm setup web</code></pre>
+        </li>
+        <li>Open the private link. Select <b>Log folder</b> and allow up to 30 seconds. Choose <b>Inspect source</b>. Expect a fresh snapshot, filenames and counts. Use suggestions only after checking the actual interface and capture point. Continue to <a href="#checks">verification</a>.</li>
+      </ol>
+      <p class="note">Publish complete UTF-8 lines with a final newline. Retain the last 33 minutes across rotation. Stage each update beside its destination under a temporary name and rename it atomically. Use regular files, one name per feed. All recognized files in this directory are processed. Keep archives, credentials and unrelated feeds elsewhere.</p>
+      <p>More about <a href="https://docs.docker.com/engine/storage/bind-mounts/">Docker bind mounts</a> and <a href="https://docs.docker.com/compose/how-tos/profiles/">Compose profiles</a>.</p>
+    </section>
+
+    <section id="files">
+      <div class="eyebrow">Input 02</div>
+      <h2>Local file with trusted labels</h2>
+      <p>Have an ordinary <code>filter.log</code> or <code>conn.log</code>? Use <a href="#folder">Log folder</a>. Renaming a raw file to <code>events.jsonl</code> does not add the required labels.</p>
+      <ol>
+        <li>Have your collector publish <code>local/input/events.jsonl</code> on the Docker host. The default reporter mount is <code>/var/lib/tsr-input/events.jsonl</code>. Grant UID 10001 read access and directory traversal.</li>
+        <li>Write one UTF-8 JSON object per line. Use the original UTC event time as integer nanoseconds, collector-assigned <a href="#labels">labels</a> and a single-line message. The example illustrates the shape only. Its timestamp and documentation address cannot verify your WAN.
+          <pre><code>{"time_ns":1800000000000000000,"labels":{"job":"firewall","application":"wan-addresses","hostname":"edge","facility":"local0"},"line":"WAN_TARGETS_V1 192.0.2.10"}</code></pre>
+        </li>
+        <li>Replace a complete rolling 33-minute snapshot atomically. End the last row with a newline. Keep the file at or below 64 MiB and each row at or below 32 KiB. Limit each message to 16,384 characters.</li>
+        <li>Start the reporter if needed. Request a setup link, choose local input at the prompt, then <b>Local file → Inspect source</b>. Compare the suggested labels with your collector before using them.
+          <pre data-copy><code>docker compose up -d --build
+docker compose run --rm setup web</code></pre>
+        </li>
+      </ol>
+      <h3>Using the existing TSR collector instead?</h3>
+      <p>Choose <b>Local file</b>, fill in the labels and WAN settings, then choose <b>Evidence → Download collector kit</b>. Keep the kit private. Put <code>plan.json</code> and the inputs listed in <code>START.md</code> under <code>local/collector/</code>. The collector publishes to a shared volume that replaces the default input mount. Use the same Compose files for subsequent operations on this stack.</p>
+      <pre data-copy><code>docker compose -f compose.yaml -f compose.collector.yaml up -d --build</code></pre>
+      <p>The collector reads files prepared by a trusted exporter. It cannot receive syslog. Regenerate the kit when assignments change.</p>
+    </section>
+
+    <section id="loki">
+      <div class="eyebrow">Input 03</div>
+      <h2>Grafana Loki</h2>
+      <ol>
+        <li>In Grafana Explore, select the Loki data source and the last 30 minutes. Try a selector such as the one below with your own trusted labels. Check for original events. The reduced dashboard feed has too little evidence.</li>
+      </ol>
+      <pre data-copy><code>{job="firewall", application="filterlog", hostname="edge"}</code></pre>
+      <ol start="2">
+        <li>Use a private read-only Loki endpoint reachable from the reporter container. Its own loopback address points back to the container. Prefer HTTPS with a trusted certificate. Use a protected proxy for authentication or tenant selection.</li>
+        <li>Run the command below on the Docker host with the reporter already running. Enter the Loki base URL in the terminal, for example <code>https://loki.example.org</code>. Omit credentials, tokens and <code>/loki/api/v1/query_range</code>. This replaces your previous setup link.</li>
+      </ol>
+      <pre data-copy><code>docker compose run --rm setup web</code></pre>
+      <ol start="3">
+        <li>Open the new link, select <b>Grafana Loki</b> and check the application labels under <b>Application and sensor labels</b>. Select <b>Inspect source</b>. Verify the suggested hostname and job at each sensor.</li>
+        <li>If you use Alloy, the private kit on <b>Evidence</b> includes <code>tsr-evidence.alloy</code>. Supply <code>TSR_EVIDENCE_FILE</code> and <code>TSR_LOKI_PUSH_URL</code> to Alloy. Feed it an append-only stream of compact labelled records starting with <code>{"time_ns":</code> followed by the integer and a comma. Keep the Loki write endpoint separate from the reporter.</li>
+      </ol>
+      <h3 id="labels">Labels for Local file and Loki</h3>
+      <p>Use exact <code>job</code>, <code>application</code> and <code>hostname</code> labels set by your collector. The first two defaults appear below. Choose stable hostnames per source. Keep <code>facility</code> on alerts and WAN snapshots (default <code>local0</code>).</p>
+      <dl>
+        <dt>firewall / filterlog</dt><dd>Original CSV after removing the syslog envelope.</dd>
+        <dt>firewall / wan-addresses</dt><dd>Original <code>WAN_TARGETS_V1</code> message.</dd>
+        <dt>firewall / suricata</dt><dd>Suricata fast alert with signature, classification, priority and TCP endpoints.</dd>
+        <dt>zeek / zeek_conn</dt><dd>Connection JSON with <code>capture_node</code> and <code>capture_interface</code>.</dd>
+        <dt>cowrie-auth / auth</dt><dd>Sanitized v1 events and service heartbeats only.</dd>
+      </dl>
+      <p>Check the <a href="https://grafana.com/docs/loki/latest/reference/loki-http-api/#query-logs-within-a-range-of-time">Loki range query API</a> if a query fails. HTTP 401 or 403 usually points to the proxy or tenant. On 404, check the base path. On 429, allow the backend to recover and reduce query load.</p>
+    </section>
+
+    <section id="firewall">
+      <div class="eyebrow">Firewall → receiver → Docker host</div>
+      <h2>Forward WAN firewall logs</h2>
+      <p>Use an existing trusted syslog receiver on a protected network. Find its private address, listening port and transport first. Keep it restricted to your own senders. Never point syslog at the TSR web port or expose a new listener to the internet.</p>
+      <h3 id="pfsense">pfSense</h3>
+      <ol>
+        <li>Open <b>Status → System Logs → Firewall</b> and look for inbound blocks on the WAN interface. If the expected records already appear, go straight to forwarding.</li>
+        <li>For the default deny rule, open <b>Status → System Logs → Settings</b> and check <b>Default Firewall “block” Rules</b>. For a custom block rule, open <b>Firewall → Rules → WAN</b>, edit that existing rule and select <b>Log</b>. Save and apply the logging change. Keep the action, order and match criteria unchanged.</li>
+        <li>Return to the firewall log. Wait for normal traffic that matches the rule. Confirm the interface, direction and block action. Check the <a href="https://docs.netgate.com/pfsense/en/latest/firewall/configure.html#log">rule logging documentation</a> if the log is still quiet.</li>
+        <li>Open the <b>Settings</b> tab. Choose <b>syslog (RFC 5424)</b> for the log message format. This setting also affects other consumers. Check compatibility first.</li>
+        <li>Under remote logging, enable sending to a remote syslog server. Enter the receiver and its UDP port. The built-in sender uses UDP. Use a protected path such as a private tunnel when needed.</li>
+        <li>Select <b>Firewall Events</b>, preserve any other required destinations and save. Confirm a fresh <code>filterlog</code> message at the <a href="#receiver">receiver</a>.</li>
+      </ol>
+      <p>Netgate references for <a href="https://docs.netgate.com/pfsense/en/latest/monitoring/logs/settings.html">log formats</a> and <a href="https://docs.netgate.com/pfsense/en/latest/monitoring/logs/remote.html">remote logging</a>.</p>
+      <h3 id="opnsense">OPNsense</h3>
+      <ol>
+        <li>Open <b>Firewall → Log Files → Live View</b>. Filter for the WAN interface and blocked traffic. If you already see the expected blocks, continue with forwarding.</li>
+        <li>Under <b>Firewall → Rules</b>, select the WAN interface and edit the existing block rule you intend to observe. In the newer rules view, filter by interface first. Enable <b>Log</b>, save and apply. Leave the action and order unchanged. See the <a href="https://docs.opnsense.org/manual/firewall.html">rule options</a>.</li>
+        <li>Confirm a fresh match in Live View before troubleshooting forwarding. If the default block already produces the records, leave the rules alone.</li>
+        <li>In <b>System → Settings → Logging → Remote</b>, add a destination. Match the receiver's transport, hostname and port. Use TLS with a verified certificate when supported.</li>
+        <li>Choose the firewall application (<code>filterlog</code>) if offered. Apply the change and confirm the receiver sees that application. Keep other sources out of TSR's file.</li>
+        <li>Check a local sample against the layouts below. Only pfSense-compatible CSV with the original time can be used. Firmware, syslog headers and field layouts vary.</li>
+      </ol>
+      <p>OPNsense references for <a href="https://docs.opnsense.org/manual/settingsmenu.html#logging">remote destinations</a> and <a href="https://docs.opnsense.org/manual/logging_firewall.html">firewall logs</a>.</p>
+      <h3 id="receiver">From your existing receiver to filter.log</h3>
+      <p>Route the trusted sender's <code>filterlog</code> messages into a dedicated file. Preserve the original sender time, including year and zone. The reader accepts these layouts. The words in capitals stand for original fields.</p>
+      <pre><code>&lt;PRI&gt;1 TIMESTAMP HOST filterlog PID MSGID - CSV
+TIMESTAMP HOST filterlog[PID]: CSV</code></pre>
+      <p>For example, the timestamp can be <code>2027-01-01T10:00:00.123456Z</code>. A traditional <code>Jan 1 10:00:00</code> header lacks the year and zone. Use the original event time even when forwarding is delayed.</p>
+      <p><b>Example for an existing rsyslog receiver.</b> Use only if your original message already matches the first layout. In the ruleset for the trusted input, match the direct sender and application before any discard rule. Replace the documentation address and choose a private staging directory writable by rsyslog. Sender IP alone cannot authenticate a message.</p>
+      <pre><code>template(name="TSRRaw" type="string" string="%rawmsg%\n")
+if ($fromhost-ip == "192.0.2.1" and $programname == "filterlog") then {
+    action(type="omfile" file="/var/log/tsr/filter.log"
+           template="TSRRaw" fileCreateMode="0640")
+}</code></pre>
+      <p>Place the template at the top level and the conditional in the receiving ruleset. Validate the complete configuration before applying it through your usual service manager. This example only routes existing messages. See <a href="https://docs.rsyslog.com/doc/reference/properties/message-rawmsg.html">rawmsg</a> and <a href="https://docs.rsyslog.com/doc/reference/parameters/omfile-filecreatemode.html">file permissions</a>.</p>
+      <pre data-copy><code>rsyslogd -N1</code></pre>
+      <ol>
+        <li>Have the receiver's rotation or export job read the active file plus any rotation overlap. Export complete records for the last 33 minutes, oldest first. On a separate host, transfer the snapshot over your existing protected channel.</li>
+        <li>Publish the snapshot as <code>local/sources/filter.log</code>. If your trusted exporter parses the header instead, use <code>filterlog.jsonl</code> with integer <code>time_ns</code> and the unmodified CSV as <code>line</code>. Supply only one of these files.</li>
+        <li>Use <b>Inspect source</b> and compare the fifth CSV column with the actual WAN device. Look for <code>match,block,in</code> in columns six through eight. A quiet WAN can have zero eligible packets.</li>
+      </ol>
+    </section>
+
+    <section id="imports">
+      <div class="eyebrow">Offline workspace only</div>
+      <h2>Enable logging for dashboard imports</h2>
+      <p>These two formats support the tactical overview and Grafana exports. They cannot feed automatic reports. Use <b>Settings</b> to select the firewall type and time zone, then import a small local sample. Keep the export private.</p>
+      <h3 id="fortigate">FortiGate</h3>
+      <ol>
+        <li>Check <b>Log &amp; Report → Log Settings</b> for an available log destination. Under <b>Policy &amp; Objects → Firewall Policy</b>, find the existing WAN deny policy. Enable <b>Log Violation Traffic</b> for that policy if needed. Keep its action and position unchanged.</li>
+        <li>Check <b>Log &amp; Report → Forward Traffic</b> for traffic crossing the unit. Traffic addressed to the appliance belongs under <b>Local Traffic</b>. Verify the relevant policy before changing implicit deny logging. More logging may increase storage use.</li>
+        <li>Export original FortiOS text records, one per line. Look for <code>type="traffic"</code>, <code>action</code>, <code>srcintf</code>, endpoints, protocol and event time. A table exported as CSV or a dashboard screenshot cannot be parsed. Select <b>FortiGate</b> and compare the blocked count with the sample.</li>
+      </ol>
+      <p>Fortinet guidance on <a href="https://community.fortinet.com/fortigate-3/troubleshooting-tip-unable-to-see-implicit-deny-logs-119638">deny logs and local traffic</a>. Menu names depend on FortiOS and the administrator profile.</p>
+      <h3 id="ufw">Ubuntu UFW</h3>
+      <ol>
+        <li>On the Ubuntu firewall, check whether UFW is already active. Keep the displayed rules private. If inactive, stop here. Enabling a firewall remotely can interrupt access.</li>
+      </ol>
+      <pre data-copy><code>sudo ufw status verbose</code></pre>
+      <ol start="2">
+        <li>Only if UFW is active and logging is off, an administrator can enable low-volume logging with <code>sudo ufw logging on</code>. This changes logging. Leave an existing logging level in place. If you temporarily enabled logging, <code>sudo ufw logging off</code> restores the previous off state.</li>
+        <li>Count recent kernel entries locally. Zero may mean quiet traffic or rate limiting. On a system with rsyslog, also check whether <code>/var/log/ufw.log</code> exists.</li>
+      </ol>
+      <pre data-copy><code>sudo journalctl -k --since "30 min ago" --no-pager --output=short-iso | grep -cF '[UFW '</code></pre>
+      <p>Import timestamped lines with a prefix such as <code>[UFW BLOCK]</code>, the interface, protocol and endpoints. Select <b>UFW</b> and verify the direction. See the <a href="https://manpages.ubuntu.com/manpages/noble/man8/ufw.8.html">Ubuntu UFW manual</a> for logging levels.</p>
+    </section>
+
+    <section id="zeek">
+      <div class="eyebrow">AbuseIPDB · TCP connections</div>
+      <h2>Zeek connection logs</h2>
+      <ol>
+        <li>Use a trusted WAN sensor that sees both directions before address translation. Record its node and capture interface. A sensor behind NAT may see different endpoints.</li>
+        <li>Check the active <code>conn.log</code>. Each line must be a JSON object. If a ZeekControl deployment still writes tab-separated logs, review other consumers before loading the following policy in <code>local.zeek</code>. Validate and deploy through your existing Zeek configuration process.</li>
+      </ol>
+      <pre data-copy><code>@load policy/tuning/json-logs</code></pre>
+      <ol start="3">
+        <li>Forward the connection records as <code>local/sources/conn.log</code>. Keep <code>ts</code>, <code>uid</code>, both endpoint pairs, protocol, duration, history, connection state and missed bytes. Export actual records from the active log and rotation overlap. Avoid symlinks in the destination.</li>
+        <li>Under <b>Evidence</b>, enable Zeek, enter the verified node and interface and check the results. For folder input the reader fills absent capture fields. For labelled feeds include both fields in the JSON.</li>
+      </ol>
+      <p>A completed TCP handshake, consistent timing and zero missed bytes are required. Zeek can write the record when a connection closes. Allow for that delay. A blocked SYN does not establish a connection.</p>
+      <p>See <a href="https://docs.zeek.org/en/current/tutorial/logs.html">Zeek JSON logging</a> and the <a href="https://docs.zeek.org/en/current/reference/logs/conn.html">connection log reference</a>.</p>
+    </section>
+
+    <section id="suricata">
+      <div class="eyebrow">AbuseIPDB · Alerts</div>
+      <h2>Suricata EVE JSON</h2>
+      <ol>
+        <li>Confirm that Suricata sees the same WAN traffic as Zeek. In the managed interface or active configuration, find <code>outputs → eve-log</code>. Enable file output and the <code>alert</code> event type. Preserve other required outputs.</li>
+        <li>Compare your existing entry with this example. Merge the settings into the existing configuration. Validate it before reloading. On an appliance, use its own interface so generated settings survive upgrades.</li>
+      </ol>
+      <pre><code>outputs:
+  - eve-log:
+      enabled: yes
+      filetype: regular
+      filename: eve.json
+      types:
+        - alert</code></pre>
+      <ol start="3">
+        <li>Export the relevant alerts to <code>local/sources/eve.json</code>. Include timestamp, TCP endpoint pairs, signature, GID, SID, revision and severity. Omit packet contents and payloads. For labelled feeds use the supported fast-alert message instead.</li>
+        <li>Select <b>Use Suricata alerts</b> under <b>Evidence</b> for folder input. Inspect the file and run the checks. Only supported signatures with a unique matching Zeek connection can qualify. Unrelated EVE entries can be ignored.</li>
+      </ol>
+      <p>See the <a href="https://docs.suricata.io/en/latest/output/eve/eve-json-output.html">Suricata EVE output settings</a>.</p>
+    </section>
+
+    <section id="honeypots">
+      <div class="eyebrow">Optional · Existing sensors</div>
+      <h2>Honeypot observations</h2>
+      <p>Keep existing decoys isolated. Do not expose a production service or open a port to generate evidence. Use <a href="#zeek">Zeek</a> for every decoy path.</p>
+      <ol>
+        <li>In <b>Evidence</b>, use the Zeek-only field for dedicated decoy ports without a sensor feed. For stronger matching, use <b>Require matching honeypot logs</b> and assign each public TCP port to exactly one sensor instead.</li>
+        <li>Use the sensor's existing JSON output or trusted exporter. Send one object per line to the indicated <b>Log folder</b> file. Retain the original time, remote peer, source port and dedicated target port. Remove credentials, commands and payloads before transfer.</li>
+      </ol>
+      <dl>
+        <dt>Cowrie · <code>cowrie.json</code></dt><dd>Keep <code>cowrie.session.connect</code> and explicit <code>cowrie.login.failed</code> events with timestamp, session ID, <code>src_ip</code>, <code>src_port</code> and <code>dst_port</code>.</dd>
+        <dt>OpenCanary · <code>opencanary.json</code></dt><dd>Use JSON log records with a supported numeric <code>logtype</code>, <code>utc_time</code>, <code>src_host</code>, <code>src_port</code> and <code>dst_port</code>.</dd>
+        <dt>Heralding · <code>heralding.json</code></dt><dd>Export session records with timestamp, protocol, <code>source_ip</code>, <code>source_port</code> and <code>destination_port</code>. Authentication attempts alone lack the session context.</dd>
+        <dt>Dionaea · <code>dionaea.json</code></dt><dd>Use <code>log_json</code> with a timestamp and an accepted TCP connection. Preserve nested <code>connection.remote</code> address and port, <code>connection.local.port</code>, transport and type.</dd>
+        <dt>Conpot · <code>conpot.json</code></dt><dd>Keep timestamp, a supported TCP <code>data_type</code>, <code>src_ip</code>, <code>src_port</code> and <code>dst_port</code>.</dd>
+        <dt>T-Pot · <code>tpot.json</code></dt><dd>Use a supported normalized document or its <code>_source</code> with <code>@timestamp</code>, <code>type</code>, <code>src_ip</code>, <code>src_port</code> and <code>dest_port</code>. Preserve event ID and session for Cowrie.</dd>
+      </dl>
+      <ol start="3">
+        <li>Compare the original peer and public ports with Zeek. Check for clock skew, proxies or port translation. For labelled feeds, use the private collector plan and its normalized observations. Keep native logs out of the labelled input.</li>
+        <li>To correlate SSH or Telnet failures, enable the relevant service and use the private kit on <b>Evidence</b>. Only explicit Cowrie failures, including Cowrie in T-Pot, qualify for this step. Three matching failures for one protocol within five minutes take priority over a scan.</li>
+      </ol>
+      <p>For native login correlation, publish a v1 <code>auth.ready</code> record alongside the files. The kit includes <code>cowrie-health.py</code> for a systemd Cowrie host. Verify the unit, log and output path first. A supervisor must cover all selected feeds, including T-Pot. Allow five minutes for warm-up. An empty marker cannot establish health. A fully sanitized relay can instead include v1 heartbeats in <code>auth.jsonl</code>.</p>
+      <p>See <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/collector.md#cowrie-service-health">collector and service health examples</a>.</p>
+    </section>
+
+    <section id="wan">
+      <div class="eyebrow">Ownership</div>
+      <h2>Verify WAN addresses</h2>
+      <p><b>Static WAN.</b> Enter only exact public addresses you control. Check the real WAN interface and exclusions independently. A logged destination cannot establish ownership.</p>
+      <p><b>Dynamic WAN.</b> Choose Dynamic WAN in the wizard and enter the actual firewall interface. Under <b>Evidence → Download collector kit</b>, review <code>wan-snapshot.sh</code>. On a compatible BSD firewall, use your existing scheduler to collect its output once a minute on the firewall itself.</p>
+      <p>Publish each timestamped line to the rolling <code>local/sources/wan.jsonl</code> snapshot. For labelled inputs use the event time and the <code>WAN_TARGETS_V1</code> body as shown under <a href="#files">Local file</a>. Two matching observations must bracket an event, at most 180 seconds apart. A new feed needs time to collect both. Investigate private upstream addresses and missing observations before relying on any match.</p>
+    </section>
+
+    <section id="doctor">
+      <div class="eyebrow">Local support</div>
+      <h2>Diagnose a Docker installation</h2>
+      <p>Open <b>Reporter → Troubleshoot</b> for a finding, next step and guide link. If the page will not open, use the Docker host's terminal or an existing authorized SSH session. Start in the TSR project directory, with the same profile and Compose files used at startup.</p>
+      <h3>Can Compose find the service?</h3>
+      <pre data-copy><code>docker compose config --quiet
+docker compose ps --all --services
+docker compose ps --status running --services</code></pre>
+      <p>Successful validation prints nothing. Look for <code>reporter</code> in both lists. Missing in both means you should check the project, profile and Docker context. Present only in the first list means the service is stopped. Inspect the startup failure locally before restarting. Avoid printing the resolved configuration.</p>
+      <h3>What does the worker see?</h3>
+      <pre data-copy><code>docker compose exec -T reporter python -m reporter.doctor</code></pre>
+      <p>The check reads the latest local poll. It does not open your logs, contact providers or change delivery modes. Follow one recommendation at a time, wait for the next poll and repeat. Quiet feeds and the five-minute hold can be normal.</p>
+      <h3>Need help from a person or an AI assistant?</h3>
+      <p>Still in setup? Run the source checks and open <b>Support report for these checks</b> before saving. It describes the unsaved draft. The console and terminal use the last saved configuration.</p>
+      <pre data-copy><code>docker compose exec -T reporter python -m reporter.doctor --json</code></pre>
+      <p>Review the JSON first. It includes the TSR version, state, configured input and delivery modes when available, and predefined findings. Share only the minimum needed. Never send credentials, setup links, raw logs, addresses, databases or an entire project folder.</p>
+      <p>For remote use, replace both placeholders and verify the host identity. This example assumes an existing authorized SSH login and Docker access.</p>
+      <pre><code>ssh operator@docker-host.example.org 'cd /path/to/tsr &amp;&amp; docker compose exec -T reporter python -m reporter.doctor --json'</code></pre>
+      <p>For an overview of all codes, use <code>python -m reporter.doctor --catalog</code> inside the container. See the <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/troubleshooting.md">troubleshooting guide</a> for exit codes, named profiles, collector commands and checks before the first poll.</p>
+    </section>
+
+    <section id="checks">
+      <div class="eyebrow">Troubleshooting</div>
+      <h2>Verify the connection</h2>
+      <p>Choose <b>Inspect source</b> to see what arrived. Confirm the WAN and evidence settings, then <b>Run checks</b>. A readable input can still yield zero eligible reports. Compare the counts with your original logs and keep delivery in preview while testing.</p>
+      <h3>Is the folder reader running?</h3>
+      <pre data-copy><code>docker compose --profile sources ps
+docker compose --profile sources logs --tail 10 sources</code></pre>
+      <p>Look for a running <code>sources</code> service and a fresh snapshot in setup. It refreshes every 30 seconds. Snapshots older than 90 seconds expire. This read-only check lists recognized and unrecognized filenames, sizes and permissions inside the reader without printing file contents.</p>
+      <pre data-copy><code>docker compose --profile sources exec -T sources ls -ln /sources</code></pre>
+      <dl>
+        <dt>Missing file</dt><dd>Verify the Docker host, selected profile, directory, filename and capitalization. Check <a href="#folder">Log folder</a> against <a href="#files">Local file</a>. With a collector override, check its shared output volume.</dd>
+        <dt>Permission denied</dt><dd>Check UID 10001, directory traversal, read access and the file owner after rotation. Keep the mounts read-only.</dd>
+        <dt>Invalid or ignored rows</dt><dd>Check original timestamps, UTF-8, the final newline and the format for this input. Confirm that filters retained the required fields. A duplicate alias for one feed also blocks reading.</dd>
+        <dt>Empty or stale</dt><dd>Check clocks, rotation overlap and the export job. Verify the exact <a href="#labels">labels</a> for a labelled feed. A quiet connection can be healthy.</dd>
+        <dt>Too much data</dt><dd>Keep each raw file within 64 MiB, 100,000 lines and 256 KiB per line. The combined prepared snapshot is limited to 64 MiB. Narrow the export to relevant feeds while preserving the full window. A poll allows 50,000 matched rows and 32 MiB of message bodies.</dd>
+        <dt>Evidence held</dt><dd>Check <a href="#wan">WAN snapshots</a>, <a href="#zeek">Zeek visibility</a>, <a href="#suricata">alert timing</a> and <a href="#honeypots">decoy health</a>. Never weaken filtering to manufacture a match.</dd>
+      </dl>
+      <p>After a fix, choose <b>Inspect source</b> or <b>Check again</b>. Review any warnings before <b>Save preview</b>. The wizard cannot enable live delivery.</p>
+      <a href="#start">Back to input selection ↑</a>
+    </section>
+  </main>
+</div>
+</body>
+</html>
