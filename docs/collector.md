@@ -17,7 +17,8 @@ For example, enter `22,23,8080` only if all three are dedicated decoys.
 
 Under **Require matching honeypot logs**, put each port in exactly one
 sensor's field instead. A matching observation and a unique Zeek connection
-are required. Use the same public source IP, source port, TCP destination
+are required for every AbuseIPDB finding on that port, including scan
+and exploit alerts. Use the same public source IP, source port, TCP destination
 port and event time at both sensors. The observation must fall within the
 connection, allowing one second of clock skew. No NAT or proxy mapping is
 guessed. Keep separate boundaries for sensors that share a public port.

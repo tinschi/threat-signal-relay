@@ -5,7 +5,7 @@ services:
       - collected:/var/lib/tsr-input:ro
   collector:
     build: .
-    image: threat-signal-relay:0.16
+    image: threat-signal-relay:0.17
     restart: unless-stopped
     network_mode: none
     read_only: true

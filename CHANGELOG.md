@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.17 — 2027-01-02
+
+- Require the assigned honeypot observation for Suricata alerts as well as dedicated connections and login events.
+- Keep SSH and Telnet findings separate across WAN destinations. Select a single report per source without disclosing the local target.
+- Test missing, partial and matching sensor evidence, the one-port override, exploit signatures and multi-address logins.
+
 ## 0.16 — 2027-01-02
 
 - Switch between light and dark views across TSR and try the black LCARS (Alpha) report.

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Synthetic evidence only. Tests have no live service credentials or real HTTP transport."""
+from collections import Counter
 from dataclasses import asdict, replace
 from email.utils import formatdate
 import io
@@ -15,6 +16,7 @@ from reporter.config import Settings, ip, load
 from reporter.delivery import ABUSE, DSHIELD, check_queue, eligible, ledger, process, totals
 from reporter.inputs import receive
 from reporter.policy import APPROVED, DAY, ESCALATE, SECOND, WINDOW, review
+from reporter.providers import comment
 from reporter.server import evaluate
 from reporter.setup import SetupError, change, grant, main, store, wizard
 
@@ -201,6 +203,40 @@ class Rules(unittest.TestCase):
         self.assertFalse(evidence(AUTH, auth=[failed(1), failed(2), failed(3, sport=50002)]).candidates)
         self.assertFalse(evidence(AUTH, when=T + 500 * SECOND, flow=[flow(duration=400)],
                                   auth=[failed(1), failed(2), failed(302)]).candidates)
+
+    def test_bound_ports_need_the_matching_session_for_every_alert(self):
+        cfg = replace(BASE, sensor_ports={"cowrie": [22, 23]})
+
+        def seen(port, sport=50001):
+            at = T + SECOND
+            return at, json.dumps(dict(v=1, kind="observation", ts=at, ip=SRC, sport=sport, dport=port))
+
+        for rows in ([], [seen(22)], [seen(22), seen(23, 50002)]):
+            held = evidence(cfg, sensor_cowrie=rows, **scan_pair())
+            self.assertFalse(held.candidates)
+            self.assertGreater(held.reasons["Awaiting matching decoy observation"], 0)
+        checks = Counter()
+        review(cfg, scan_pair() | {"sensor_cowrie": [seen(22), seen(23)]}, T + 310 * SECOND, checks=checks)
+        self.assertEqual(checks["correlated"], 2)
+        self.assertFalse(evidence(replace(cfg, scan_ports=1)).candidates)
+        sid = next(iter(APPROVED))
+        strong = [alert(sid=sid, signature=APPROVED[sid])]
+        self.assertFalse(evidence(cfg, alert=strong).candidates)
+        self.assertEqual(evidence(cfg, alert=strong, sensor_cowrie=[seen(22)]).candidates[0].rank, 3)
+        self.assertEqual(evidence(SINGLE).candidates[0].kind, "scan")
+
+    def test_logins_are_never_combined_across_owned_targets(self):
+        cfg = replace(AUTH, wan_addresses=(DST, OTHER))
+        flows = [flow(), flow(dport=23, uid="second", **{"id.resp_h": OTHER})]
+        ssh = [failed(i) for i in (1, 2, 3)]
+        telnet = [failed(i, port=23) for i in (4, 5, 6)]
+        self.assertFalse(evidence(cfg, flow=flows, auth=ssh[:2] + telnet[:1]).candidates)
+        trace = []
+        result = review(cfg, dict(flow=flows, auth=ssh + telnet), T + 45 * SECOND, trace=trace)
+        self.assertEqual([(c.ports, c.hits) for c in result.candidates], [((23,), 3)])
+        self.assertEqual({(c.dst, c.ports, c.hits) for c, _ in trace if c.kind == "failed logins"},
+                         {(DST, (22,), 3), (OTHER, (23,), 3)})
+        self.assertNotIn(OTHER, comment(result.candidates[0]))
 
     def test_do_not_mix_protocol_thresholds(self):
         flows = [flow(), flow(dport=23, uid="telnet")]

@@ -40,6 +40,7 @@ class Flow:
 @dataclass(frozen=True)
 class Candidate:
     src: str
+    dst: str  # Local grouping only. Never include the target in an AbuseIPDB report.
     kind: str
     rank: int
     categories: tuple
@@ -192,7 +193,7 @@ def parse_auth(line, seen, now, since, cfg):
 
 
 def auth_candidates(groups, explain=False):
-    by_source = defaultdict(list)
+    by_endpoint = defaultdict(dict)
     for (src, dst, service), times in groups.items():
         window, best = deque(), None
         for ts in sorted(times):
@@ -200,17 +201,16 @@ def auth_candidates(groups, explain=False):
             while ts - window[0] > HOLD:
                 window.popleft()
             if len(window) >= 3:
-                best = Candidate(src, "failed logins", 2, (18, 22) if service == 22 else (18,),
+                best = Candidate(src, dst, "failed logins", 2, (18, 22) if service == 22 else (18,),
                                  (service,), window[0], ts, len(window),
                                  proofs=tuple((at, service, 0) for at in islice(window, 10)) if explain else ())
         if best:
-            by_source[src].append(best)
-    for src, items in by_source.items():
-        best = {c.ports[0]: c for c in sorted(items, key=lambda x: (x.hits, x.last))}
+            by_endpoint[src, dst][service] = best
+    for (src, dst), best in by_endpoint.items():
         if len(best) == 1:
             yield next(iter(best.values()))
         else:
-            yield Candidate(src, "failed logins", 2, (18, 22), (22, 23), min(c.first for c in best.values()),
+            yield Candidate(src, dst, "failed logins", 2, (18, 22), (22, 23), min(c.first for c in best.values()),
                             max(c.last for c in best.values()), sum(c.hits for c in best.values()),
                             proofs=tuple(sorted(e for c in best.values() for e in c.proofs)))
 
@@ -308,6 +308,10 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
             checks["ambiguous" if matches else "unmatched"] += 1
             reasons["No unique Zeek WAN handshake"] += 1
             continue
+        # A required sensor applies to every path, including strong IDS signatures.
+        # The unmatched flow has already been counted above.
+        if dport in bound and matches[0].uid not in verified:
+            continue
         checks["correlated"] += 1
         groups[(src, dst, kind, sid if kind == "exploit" else 0)].append((at, dport, sid))
 
@@ -341,7 +345,7 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
     eligible = list(auth_candidates(auth_groups, trace is not None))
     # A missing login feed can hide an escalation even if the decoy group alone is below threshold.
     watch = {f.src for f in by_uid.values() if f.dport in cfg.auth_ports}
-    for (src, _, kind, sid), hits in groups.items():
+    for (src, dst, kind, sid), hits in groups.items():
         hits.sort()
         if kind == "decoy connection":
             hits = [h for h in hits if h[0] >= hits[-1][0] - 120 * SECOND]
@@ -349,7 +353,7 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
         if kind == "scan":
             checks["scan_ports"] += len(ports)
         strong = kind == "exploit"
-        candidate = Candidate(src, kind, 3 if strong else 1, (15,) if strong else (14,),
+        candidate = Candidate(src, dst, kind, 3 if strong else 1, (15,) if strong else (14,),
                               ports, hits[0][0], hits[-1][0], len(hits), sid,
                               tuple(hits[:20]) if trace is not None else ())
         if not strong:
@@ -360,7 +364,7 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
                 continue
         eligible.append(candidate)
     best = {}
-    for c in sorted(eligible, key=lambda x: (x.rank, x.last, x.hits, x.ports, x.sid)):
+    for c in sorted(eligible, key=lambda x: (x.rank, x.last, x.hits, x.ports, x.sid, x.dst)):
         best[c.src] = c
     if trace is not None:
         trace.extend((c, "Stronger or more recent evidence selected") for c in eligible if best[c.src] is not c)

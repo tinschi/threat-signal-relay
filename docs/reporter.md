@@ -224,7 +224,9 @@ normalized actions alone lack the packet evidence required by this reporter.
   time (within 1 ms of `ts`) or at completion (up to two seconds early)
   or later. The session must have ended by the poll. The review window
   is 30 minutes. No address translation is
-  inferred. An IDS alert alone is insufficient.
+  inferred. An IDS alert alone is insufficient. A port assigned to a
+  honeypot sensor also requires an observation matching that exact Zeek
+  session, even for an approved exploit signature.
 - Scan alerts require **two distinct destination ports** by default. Each
   port needs its own matching WAN handshake. Ten alerts on port 22 count as
   one port. A qualifying alert on port 23 from the same source to the same
@@ -244,7 +246,8 @@ normalized actions alone lack the packet evidence required by this reporter.
   failed logins in five minutes from the same source, on the same owned target
   and protocol, each uniquely correlated with a Zeek WAN session.
   SSH uses categories 18 and 22. Telnet uses 18. Protocols must qualify
-  independently. When a source also has a verified handshake on a designated
+  independently. Combine SSH and Telnet only for the same WAN target.
+  The target stays local. When a source also has a verified handshake on a designated
   authentication port, hold its weak findings until the latest heartbeat is
   ready and at most 150 seconds old. This applies even to a scan on other
   ports. Stronger, independently verified evidence keeps its priority.

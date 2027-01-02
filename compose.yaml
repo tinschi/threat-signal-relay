@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 x-tsr: &tsr
   build: .
-  image: threat-signal-relay:0.16
+  image: threat-signal-relay:0.17
   environment:
     TSR_PROFILE: "${TSR_PROFILE:-}"
     TSR_ZONE: "${TSR_ZONE:-wan}"
