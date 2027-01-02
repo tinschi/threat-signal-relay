@@ -30,11 +30,14 @@
     <a href="#pfsense">pfSense</a>
     <a href="#opnsense">OPNsense</a>
     <a href="#receiver">Existing syslog receiver</a>
+    <a href="#fortigate">FortiGate · import</a>
+    <a href="#ufw">UFW · import</a>
     <a href="#zeek">Zeek</a>
     <a href="#suricata">Suricata</a>
     <a href="#honeypots">Honeypots</a>
     <a href="#wan">WAN addresses</a>
     <strong>Verify</strong>
+    <a href="#doctor">Diagnostics &amp; SSH</a>
     <a href="#checks">Checks &amp; fixes</a>
   </nav>
   <main id="start">
@@ -141,7 +144,9 @@ docker compose run --rm setup web</code></pre>
       <p>Use an existing trusted syslog receiver on a protected network. Find its private address, listening port and transport first. Keep it restricted to your own senders. Never point syslog at the TSR web port or expose a new listener to the internet.</p>
       <h3 id="pfsense">pfSense</h3>
       <ol>
-        <li>Under <b>Status → System Logs</b>, confirm that the firewall log already contains inbound WAN blocks. Check logging on the relevant block rules. Keep packet filtering unchanged.</li>
+        <li>Open <b>Status → System Logs → Firewall</b> and look for inbound blocks on the WAN interface. If the expected records already appear, go straight to forwarding.</li>
+        <li>For the default deny rule, open <b>Status → System Logs → Settings</b> and check <b>Default Firewall “block” Rules</b>. For a custom block rule, open <b>Firewall → Rules → WAN</b>, edit that existing rule and select <b>Log</b>. Save and apply the logging change. Keep the action, order and match criteria unchanged.</li>
+        <li>Return to the firewall log. Wait for normal traffic that matches the rule. Confirm the interface, direction and block action. Check the <a href="https://docs.netgate.com/pfsense/en/latest/firewall/configure.html#log">rule logging documentation</a> if the log is still quiet.</li>
         <li>Open the <b>Settings</b> tab. Choose <b>syslog (RFC 5424)</b> for the log message format. This setting also affects other consumers. Check compatibility first.</li>
         <li>Under remote logging, enable sending to a remote syslog server. Enter the receiver and its UDP port. The built-in sender uses UDP. Use a protected path such as a private tunnel when needed.</li>
         <li>Select <b>Firewall Events</b>, preserve any other required destinations and save. Confirm a fresh <code>filterlog</code> message at the <a href="#receiver">receiver</a>.</li>
@@ -149,7 +154,9 @@ docker compose run --rm setup web</code></pre>
       <p>Netgate references for <a href="https://docs.netgate.com/pfsense/en/latest/monitoring/logs/settings.html">log formats</a> and <a href="https://docs.netgate.com/pfsense/en/latest/monitoring/logs/remote.html">remote logging</a>.</p>
       <h3 id="opnsense">OPNsense</h3>
       <ol>
-        <li>Check <b>Firewall → Log Files → Live View</b> for logged inbound blocks on the WAN interface. Verify logging for the relevant rules.</li>
+        <li>Open <b>Firewall → Log Files → Live View</b>. Filter for the WAN interface and blocked traffic. If you already see the expected blocks, continue with forwarding.</li>
+        <li>Under <b>Firewall → Rules</b>, select the WAN interface and edit the existing block rule you intend to observe. In the newer rules view, filter by interface first. Enable <b>Log</b>, save and apply. Leave the action and order unchanged. See the <a href="https://docs.opnsense.org/manual/firewall.html">rule options</a>.</li>
+        <li>Confirm a fresh match in Live View before troubleshooting forwarding. If the default block already produces the records, leave the rules alone.</li>
         <li>In <b>System → Settings → Logging → Remote</b>, add a destination. Match the receiver's transport, hostname and port. Use TLS with a verified certificate when supported.</li>
         <li>Choose the firewall application (<code>filterlog</code>) if offered. Apply the change and confirm the receiver sees that application. Keep other sources out of TSR's file.</li>
         <li>Check a local sample against the layouts below. Only pfSense-compatible CSV with the original time can be used. Firmware, syslog headers and field layouts vary.</li>
@@ -173,6 +180,30 @@ if ($fromhost-ip == "192.0.2.1" and $programname == "filterlog") then {
         <li>Publish the snapshot as <code>local/sources/filter.log</code>. If your trusted exporter parses the header instead, use <code>filterlog.jsonl</code> with integer <code>time_ns</code> and the unmodified CSV as <code>line</code>. Supply only one of these files.</li>
         <li>Use <b>Inspect source</b> and compare the fifth CSV column with the actual WAN device. Look for <code>match,block,in</code> in columns six through eight. A quiet WAN can have zero eligible packets.</li>
       </ol>
+    </section>
+
+    <section id="imports">
+      <div class="eyebrow">Offline workspace only</div>
+      <h2>Enable logging for dashboard imports</h2>
+      <p>These two formats support the tactical overview and Grafana exports. They cannot feed automatic reports. Use <b>Settings</b> to select the firewall type and time zone, then import a small local sample. Keep the export private.</p>
+      <h3 id="fortigate">FortiGate</h3>
+      <ol>
+        <li>Check <b>Log &amp; Report → Log Settings</b> for an available log destination. Under <b>Policy &amp; Objects → Firewall Policy</b>, find the existing WAN deny policy. Enable <b>Log Violation Traffic</b> for that policy if needed. Keep its action and position unchanged.</li>
+        <li>Check <b>Log &amp; Report → Forward Traffic</b> for traffic crossing the unit. Traffic addressed to the appliance belongs under <b>Local Traffic</b>. Verify the relevant policy before changing implicit deny logging. More logging may increase storage use.</li>
+        <li>Export original FortiOS text records, one per line. Look for <code>type="traffic"</code>, <code>action</code>, <code>srcintf</code>, endpoints, protocol and event time. A table exported as CSV or a dashboard screenshot cannot be parsed. Select <b>FortiGate</b> and compare the blocked count with the sample.</li>
+      </ol>
+      <p>Fortinet guidance on <a href="https://community.fortinet.com/fortigate-3/troubleshooting-tip-unable-to-see-implicit-deny-logs-119638">deny logs and local traffic</a>. Menu names depend on FortiOS and the administrator profile.</p>
+      <h3 id="ufw">Ubuntu UFW</h3>
+      <ol>
+        <li>On the Ubuntu firewall, check whether UFW is already active. Keep the displayed rules private. If inactive, stop here. Enabling a firewall remotely can interrupt access.</li>
+      </ol>
+      <pre data-copy><code>sudo ufw status verbose</code></pre>
+      <ol start="2">
+        <li>Only if UFW is active and logging is off, an administrator can enable low-volume logging with <code>sudo ufw logging on</code>. This changes logging. Leave an existing logging level in place. If you temporarily enabled logging, <code>sudo ufw logging off</code> restores the previous off state.</li>
+        <li>Count recent kernel entries locally. Zero may mean quiet traffic or rate limiting. On a system with rsyslog, also check whether <code>/var/log/ufw.log</code> exists.</li>
+      </ol>
+      <pre data-copy><code>sudo journalctl -k --since "30 min ago" --no-pager --output=short-iso | grep -cF '[UFW '</code></pre>
+      <p>Import timestamped lines with a prefix such as <code>[UFW BLOCK]</code>, the interface, protocol and endpoints. Select <b>UFW</b> and verify the direction. See the <a href="https://manpages.ubuntu.com/manpages/noble/man8/ufw.8.html">Ubuntu UFW manual</a> for logging levels.</p>
     </section>
 
     <section id="zeek">
@@ -242,6 +273,27 @@ if ($fromhost-ip == "192.0.2.1" and $programname == "filterlog") then {
       <p><b>Static WAN.</b> Enter only exact public addresses you control. Check the real WAN interface and exclusions independently. A logged destination cannot establish ownership.</p>
       <p><b>Dynamic WAN.</b> Choose Dynamic WAN in the wizard and enter the actual firewall interface. Under <b>Evidence → Download collector kit</b>, review <code>wan-snapshot.sh</code>. On a compatible BSD firewall, use your existing scheduler to collect its output once a minute on the firewall itself.</p>
       <p>Publish each timestamped line to the rolling <code>local/sources/wan.jsonl</code> snapshot. For labelled inputs use the event time and the <code>WAN_TARGETS_V1</code> body as shown under <a href="#files">Local file</a>. Two matching observations must bracket an event, at most 180 seconds apart. A new feed needs time to collect both. Investigate private upstream addresses and missing observations before relying on any match.</p>
+    </section>
+
+    <section id="doctor">
+      <div class="eyebrow">Local support</div>
+      <h2>Diagnose a Docker installation</h2>
+      <p>Open <b>Reporter → Troubleshoot</b> for a finding, next step and guide link. If the page will not open, use the Docker host's terminal or an existing authorized SSH session. Start in the TSR project directory, with the same profile and Compose files used at startup.</p>
+      <h3>Can Compose find the service?</h3>
+      <pre data-copy><code>docker compose config --quiet
+docker compose ps --all --services
+docker compose ps --status running --services</code></pre>
+      <p>Successful validation prints nothing. Look for <code>reporter</code> in both lists. Missing in both means you should check the project, profile and Docker context. Present only in the first list means the service is stopped. Inspect the startup failure locally before restarting. Avoid printing the resolved configuration.</p>
+      <h3>What does the worker see?</h3>
+      <pre data-copy><code>docker compose exec -T reporter python -m reporter.doctor</code></pre>
+      <p>The check reads the latest local poll. It does not open your logs, contact providers or change delivery modes. Follow one recommendation at a time, wait for the next poll and repeat. Quiet feeds and the five-minute hold can be normal.</p>
+      <h3>Need help from a person or an AI assistant?</h3>
+      <p>Still in setup? Run the source checks and open <b>Support report for these checks</b> before saving. It describes the unsaved draft. The console and terminal use the last saved configuration.</p>
+      <pre data-copy><code>docker compose exec -T reporter python -m reporter.doctor --json</code></pre>
+      <p>Review the JSON first. It includes the TSR version, state, configured input and delivery modes when available, and predefined findings. Share only the minimum needed. Never send credentials, setup links, raw logs, addresses, databases or an entire project folder.</p>
+      <p>For remote use, replace both placeholders and verify the host identity. This example assumes an existing authorized SSH login and Docker access.</p>
+      <pre><code>ssh operator@docker-host.example.org 'cd /path/to/tsr &amp;&amp; docker compose exec -T reporter python -m reporter.doctor --json'</code></pre>
+      <p>For an overview of all codes, use <code>python -m reporter.doctor --catalog</code> inside the container. See the <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/troubleshooting.md">troubleshooting guide</a> for exit codes, named profiles, collector commands and checks before the first poll.</p>
     </section>
 
     <section id="checks">

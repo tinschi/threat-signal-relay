@@ -41,7 +41,7 @@
   <section class="hero">
     <div class="wrap hero-grid">
       <div class="intro">
-        <a class="version" href="#downloads"><i></i>v0.16<span aria-hidden="true">/</span> Work in progress</a>
+        <a class="version" href="#downloads"><i></i>v0.21<span aria-hidden="true">/</span> Work in progress</a>
         <h1>Report threats<br><em>with evidence.</em></h1>
         <p>ThreatSignalRelay checks firewall and honeypot activity before reporting it to <strong>AbuseIPDB</strong> or <strong>SANS DShield</strong>. Run it on your own hardware with Docker.</p>
         <div class="buttons">
@@ -99,7 +99,7 @@
   </section>
   <section class="wrap section split" id="setup">
     <div><div class="micro cap">Quick start</div><h2>Run it locally.</h2>
-      <p>Download and extract the <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.16/ThreatSignalRelay-0.16.zip">project ZIP</a>. Run these commands in the project directory with Docker Compose v2.</p>
+      <p>Download and extract the <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.21/ThreatSignalRelay-0.21.zip">project ZIP</a>. Run these commands in the project directory with Docker Compose v2.</p>
       <p>Both destinations start in preview. Live delivery requires a separate terminal command for each provider.</p>
       <div class="setup-links">
         <a class="textlink" id="log-guide" href="log-guide.html">How to connect your logs →</a>
@@ -147,15 +147,20 @@
 <details><summary>What has been tested on real networks?</summary><p>The <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md">verification record</a> distinguishes simulated tests, disposable Docker stacks and field observations. No production deployment or live provider acceptance is claimed. <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md#known-limits">Known limits</a> include capture placement, log formats and provider responses.</p></details></div>
   </section>
   <section class="wrap section split" id="downloads">
-    <div><div class="micro cap">Downloads</div><h2>Preview v0.16</h2>
+    <div><div class="micro cap">Downloads</div><h2>Preview v0.21</h2>
       <p>Work in progress. Tested with synthetic inputs and simulated provider responses. Live acceptance is unverified.</p>
       <a href="https://github.com/tinschi/threat-signal-relay/blob/main/docs/validation.md" class="textlink">Test history and limits ↗</a>
     </div>
     <div class="files">
-      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.16/ThreatSignalRelay-0.16.zip"><span>Project ZIP<small>Docker reporter, source, examples and dashboards</small></span><b>↓</b></a>
-      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.16/ThreatSignalRelay-0.16.html"><span>Standalone HTML<small>Download and open locally for offline analysis</small></span><b>↓</b></a>
-      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.16/SHA256SUMS"><span>SHA256SUMS<small>Checksums for both downloads</small></span><b>↓</b></a>
-      <details><summary>Release history</summary><ol><li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.16">v0.16</a>Switch between light and dark views across TSR and try the black LCARS (Alpha) report</li>
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.21/ThreatSignalRelay-0.21.zip"><span>Project ZIP<small>Docker reporter, source, examples and dashboards</small></span><b>↓</b></a>
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.21/ThreatSignalRelay-0.21.html"><span>Standalone HTML<small>Download and open locally for offline analysis</small></span><b>↓</b></a>
+      <a href="https://github.com/tinschi/threat-signal-relay/releases/download/v0.21/SHA256SUMS"><span>SHA256SUMS<small>Checksums for both downloads</small></span><b>↓</b></a>
+      <details><summary>Release history</summary><ol><li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.21">v0.21</a>Troubleshoot the last poll from the reporter console or Docker with stable codes, local next steps and a support JSON report</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.20">v0.20</a>Show why each finding is held in the evidence inspector and copy application labels with source suggestions</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.19">v0.19</a>Restrict console access by socket peer as well as local host name</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.18">v0.18</a>Carry the original dynamic WAN snapshot interval with queued DShield packets</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.17">v0.17</a>Require the assigned honeypot observation for Suricata alerts as well as dedicated connections and login events</li>
+<li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.16">v0.16</a>Switch between light and dark views across TSR and try the black LCARS (Alpha) report</li>
 <li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.15">v0.15</a>Add step-by-step log connection guides in Setup, on the project site and in the offline archive</li>
 <li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.14">v0.14</a>Try six synthetic reporting scenarios in the browser and compare one-port and two-port decisions</li>
 <li><a href="https://github.com/tinschi/threat-signal-relay/releases/tag/v0.13">v0.13</a>Explain how to report firewall and honeypot evidence, reduce false reports and compare the two destinations</li>
