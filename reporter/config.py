@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
+from .fileio import read_small
+
 STATE = Path(os.environ.get("TSR_STATE", "local/state"))
 INPUT = Path(os.environ.get("TSR_INPUT", "local/input"))
 MODES = ("off", "preview", "report")
@@ -172,4 +174,4 @@ class Settings:
 
 
 def load():
-    return Settings(**decode((STATE / "settings.json").read_text(encoding="utf-8")))
+    return Settings(**decode(read_small(STATE / "settings.json", 65536)))

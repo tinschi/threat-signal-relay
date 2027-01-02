@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 services:
   reporter:
+    environment:
+      TSR_COLLECTED: "1"
     volumes:
       - collected:/var/lib/tsr-input:ro
   collector:
     build: .
-    image: threat-signal-relay:0.18
+    image: threat-signal-relay:0.19
     restart: unless-stopped
     network_mode: none
     read_only: true

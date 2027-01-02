@@ -2,10 +2,12 @@
 """Local console, temporary setup access and single-writer reporter worker."""
 from functools import cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
+import sys
 import threading
 import time
 
@@ -159,11 +161,41 @@ def poll():
         time.sleep(30)
 
 
+def console_peers():
+    """Only trust loopback, the container's host gateway and explicitly named peers."""
+    peers = {"127.0.0.1", "::1"}
+    if os.environ.get("TSR_BIND") != "all":
+        return peers
+    try:
+        routes = Path("/proc/net/route").read_text(encoding="ascii").splitlines()[1:]
+        for line in routes:
+            fields = line.split()
+            if fields[1] == "00000000" and int(fields[3], 16) & 2:
+                addr = ipaddress.IPv4Address(int(fields[2], 16).to_bytes(4, sys.byteorder))
+                if not addr.is_unspecified:
+                    peers.add(str(addr))
+    except (OSError, ValueError, IndexError, OverflowError):
+        pass
+    for token in os.environ.get("TSR_CONSOLE_PEERS", "").split(","):
+        if token.strip():
+            peer = ipaddress.ip_address(token.strip())
+            require(not peer.is_unspecified and not peer.is_multicast)
+            peers.add(str(peer))
+    return peers
+
+
+PEERS = console_peers()
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 8
+
     def log_message(self, *args):
         pass
 
     def local_host(self):
+        if self.client_address[0] not in PEERS:
+            return None
         hosts = self.headers.get_all("Host", [])
         if len(hosts) != 1:
             return None

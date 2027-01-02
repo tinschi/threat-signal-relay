@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.19 — 2027-01-02
+
+- Restrict console access by socket peer as well as local host name. Use a dedicated Docker bridge and keep loopback publishing.
+- Bound reporter HTTP exchanges including slow response bodies. Reject replaced inputs, symlinks and non-regular files.
+- Expire isolated collector snapshots after 90 seconds and keep authentication outages visible during the five-minute hold. Rebuild the collector and reporter together.
+
 ## 0.18 — 2027-01-02
 
 - Carry the original dynamic WAN snapshot interval with queued DShield packets. A later lease change preserves valid evidence.

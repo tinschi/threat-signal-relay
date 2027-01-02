@@ -4,13 +4,12 @@ from dataclasses import asdict, fields
 import json
 import os
 from pathlib import Path
-import stat
-import tempfile
 import time
 
 from .config import SENSORS, Settings, decode, require
+from .fileio import invalidate, read_small, regular, write_snapshot
 from .inputs import MAX_FILE_BYTES
-from .policy import HEARTBEAT, SECOND, WINDOW, WAN_GAP, parse_auth, seconds
+from .policy import HEARTBEAT, SECOND, WINDOW, WAN_GAP, heartbeat_ready, parse_auth, seconds
 from .sensors import normalize
 
 PLAN_FIELDS = {f.name for f in fields(Settings) if f.name.endswith(("_job", "_app", "_host", "_node", "_interface"))}
@@ -36,26 +35,23 @@ def read_plan(raw):
 
 
 def records(path):
-    require(not path.is_symlink())
-    with path.open("rb") as f:
-        require(os.fstat(f.fileno()).st_size <= MAX_FILE_BYTES)
-        for raw in f:
+    with regular(path) as f:
+        size = os.fstat(f.fileno()).st_size
+        require(size <= MAX_FILE_BYTES)
+        while f.tell() < size:
+            raw = f.readline(262145)
             require(len(raw) <= 262144 and raw.endswith(b"\n"))
             row = decode(raw)
             require(isinstance(row, dict))
             yield row
+        require(f.tell() == size and os.fstat(f.fileno()).st_size == size)
 
 
 def health_marker(root, now):
     """A fresh file mtime cannot establish that the source service is running."""
     path = root / "auth.ready"
     try:
-        info = path.lstat()
-        require(stat.S_ISREG(info.st_mode) and info.st_size <= 1024)
-        with path.open("rb") as file:
-            data = file.read(1025)
-        require(len(data) <= 1024)
-        row = decode(data)
+        row = decode(read_small(path, 1024))
         require(isinstance(row, dict) and set(row) == {"v", "kind", "ts", "ready"})
         require(type(row["v"]) is int and row["v"] == 1 and row["kind"] == "heartbeat")
         require(type(row["ready"]) is bool and type(row["ts"]) is int and 0 <= now - row["ts"] <= HEARTBEAT)
@@ -65,7 +61,7 @@ def health_marker(root, now):
 
 
 def build(root, now):
-    cfg, dynamic = read_plan((root / "plan.json").read_text(encoding="utf-8"))
+    cfg, dynamic = read_plan(read_small(root / "plan.json", 65536))
     labels = cfg.streams()
     output = []
     skipped = 0
@@ -115,7 +111,8 @@ def build(root, now):
 
     if "auth" in labels:
         pulses = {}
-        if set(cfg.auth_ports) - native:
+        sanitized = set(cfg.auth_ports) - native
+        if sanitized:
             for row in records(root / "auth.jsonl"):
                 at = row["ts"]
                 if at < now - WINDOW:
@@ -126,7 +123,7 @@ def build(root, now):
                     continue
                 require(row["dport"] not in native)
                 add("auth", at, row)
-        pulse = combined_health(root, now, native, pulses)
+        pulse = combined_health(root, now, native, pulses) if pulses or not sanitized else None
         if pulse:
             add("auth", pulse["ts"], pulse)
     data = "".join(line + "\n" for line in output).encode()
@@ -145,21 +142,20 @@ def merge_pulses(marker, now, require_marker, pulses):
         return None
     if pulses:
         latest = max(pulses)
-        if now - latest > HEARTBEAT:
+        if not 0 <= now - latest <= HEARTBEAT:
             return None
+        ready = heartbeat_ready(pulses, now)
         if not marker:
-            return dict(v=1, ts=latest, kind="heartbeat", ready=pulses[latest])
+            return dict(v=1, ts=latest, kind="heartbeat", ready=ready)
         marker["ts"] = min(marker["ts"], latest)
-        marker["ready"] &= pulses[latest]
+        marker["ready"] &= ready
     return marker
 
 
-def publish(dest, data):
-    with tempfile.NamedTemporaryFile(dir=dest, delete=False) as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name, dest / "events.jsonl")
+def publish(dest, data, generated=None):
+    header = json.dumps(dict(generated=time.time_ns() if generated is None else generated, bytes=len(data))).encode() + b"\n"
+    require(len(header) + len(data) <= MAX_FILE_BYTES)
+    write_snapshot(dest / "events.jsonl", header + data)
 
 
 def main():
@@ -167,12 +163,14 @@ def main():
     root, dest = Path("/sources"), Path("/collected")
     while True:
         try:
-            data, skipped = build(root, time.time_ns())
-            publish(dest, data)
+            generated = time.time_ns()
+            data, skipped = build(root, generated)
+            publish(dest, data, generated)
             print(json.dumps({"schema": "tsr_collector", "rows": data.count(b"\n"), "skipped": skipped}), flush=True)
         except Exception as exc:
             # Atomically invalidate stale evidence. The reporter rejects incomplete snapshots.
-            publish(dest, b'{}\n')
+            if not invalidate(dest / "events.jsonl"):
+                print("Cannot invalidate the collector snapshot. Check shared volume access.", flush=True)
             name = Path(exc.filename).name if isinstance(exc, FileNotFoundError) and exc.filename else ""
             print("Collector paused. Check plan, complete UTC snapshots and read permissions.", name, flush=True)
         time.sleep(30)

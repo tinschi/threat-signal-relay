@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 x-tsr: &tsr
   build: .
-  image: threat-signal-relay:0.18
-  environment:
+  image: threat-signal-relay:0.19
+  environment: &tsr-env
     TSR_PROFILE: "${TSR_PROFILE:-}"
     TSR_ZONE: "${TSR_ZONE:-wan}"
     TSR_PORT: "${TSR_PORT:-8787}"
@@ -18,6 +18,10 @@ services:
   reporter:
     <<: *tsr
     restart: unless-stopped
+    networks: [console]
+    environment:
+      <<: *tsr-env
+      TSR_CONSOLE_PEERS: "${TSR_CONSOLE_PEERS:-}"
     ports:
       - "127.0.0.1:${TSR_PORT:-8787}:8787"
     volumes:
@@ -60,6 +64,10 @@ services:
       - city:/var/lib/tsr
     working_dir: /var/lib/tsr
     entrypoint: ["python", "/opt/tsr/bin/geoip.py"]
+
+networks:
+  console:
+    driver: bridge
 
 volumes:
   state:

@@ -52,7 +52,14 @@ Use an authenticated tunnel to the Docker host's loopback port if working
 remotely. All console routes, including `/status.json` and `/health`, require
 a single local Host header (`127.0.0.1`, `localhost` or `[::1]`, optionally
 with a port). The setup API also checks the browser origin. Health probes
-should use the loopback address. For a different local port, open
+should use the loopback address. Compose gives the reporter a dedicated
+bridge. The console checks the socket peer on both reads and writes,
+allowing loopback and the container's default IPv4 gateway. It ignores
+forwarded address headers. If a local port forwarder uses another source,
+set `TSR_CONSOLE_PEERS` to its exact IP (comma-separated for several) and
+recreate the reporter. Never add an untrusted proxy or expose the host port.
+These checks do not authenticate individual users on the same host.
+For a different local port, open
 `/setup/` on the forwarded port and enter the code. Run a separate project,
 state volume and local port for each independently managed WAN boundary.
 See [System health and perimeters](monitoring.md) to create isolated profiles
@@ -326,6 +333,11 @@ Use `docker compose logs --tail 10 reporter` to check recent polls. Empty
 counters can mean missing labels. The console and logs show a reason when
 processing pauses. The worker retries after 30 seconds. An incomplete read
 is discarded in full. Persistent overload will continue to pause processing.
+The reporter runs each HTTP exchange in a short-lived child with a wall-clock
+budget. The parent stops the child on timeout, including during a slow
+response. A timed-out submission has an unknown outcome and stays suppressed.
+Input files must be regular files. Publish completed snapshots atomically
+and restrict write access to the trusted producer.
 
 | Message | What to check |
 | --- | --- |

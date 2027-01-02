@@ -214,6 +214,12 @@ def parse_auth(line, seen, now, since, cfg):
     return row
 
 
+def heartbeat_ready(pulses, now):
+    """Keep outages visible throughout the correlation hold, even after recovery."""
+    return bool(pulses and 0 <= now - max(pulses) <= HEARTBEAT and
+                all(ready for at, ready in pulses.items() if at > now - HOLD))
+
+
 def auth_candidates(groups, explain=False):
     by_endpoint = defaultdict(dict)
     for (src, dst, service), times in groups.items():
@@ -351,7 +357,7 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
                 key = entry["id"]
                 require(key not in auth or auth[key] == entry)
                 auth[key] = entry
-    fresh_auth = bool(pulses and max(pulses) >= now - HEARTBEAT and pulses[max(pulses)])
+    fresh_auth = heartbeat_ready(pulses, now)
     for entry in auth.values():
         key = entry["ip"], entry["sport"], entry["dport"]
         start, at = entry["session_start"], entry["ts"]

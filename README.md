@@ -10,7 +10,7 @@
 [![Automated tests](https://github.com/tinschi/threat-signal-relay/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/tinschi/threat-signal-relay/actions/workflows/checks.yml)
 [Interactive demo](https://tinschi.github.io/threat-signal-relay/#demo) · [Releases](https://github.com/tinschi/threat-signal-relay/releases) · [Test history](docs/validation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-**ThreatSignalRelay (TSR) 0.18** is a self-hosted, open-source firewall and
+**ThreatSignalRelay (TSR) 0.19** is a self-hosted, open-source firewall and
 honeypot reporter for **AbuseIPDB** and **SANS DShield**. It runs with Docker
 Compose. Send eligible inbound blocks from pfSense or compatible OPNsense
 logs to DShield. For AbuseIPDB, TSR checks Zeek TCP connections against

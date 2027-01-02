@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from .config import LABEL, STATE, PROVIDERS, SENSORS, Settings, decode, ip, load, loki_url, port, require
+from .fileio import read_small
 from .perimeters import Perimeter
 
 ACCESS = "setup-access.json"
@@ -50,7 +51,7 @@ def settings_lock():
 
 def revision():
     path = STATE / "settings.json"
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "empty"
+    return hashlib.sha256(read_small(path, 65536)).hexdigest() if path.is_file() else "empty"
 
 
 def issue(url):
@@ -118,7 +119,7 @@ def save_settings(cfg, *, enable=None, values=None):
 
 def credentials(name):
     require(name in PROVIDERS)
-    value = decode((STATE / (name + ".key")).read_text(encoding="utf-8"))
+    value = decode(read_small(STATE / (name + ".key"), 4096))
     require(isinstance(value["key"], str) and KEY.fullmatch(value["key"]))
     if name == "dshield":
         user_id(value["user"])

@@ -5,9 +5,11 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from reporter.collector import build, plan, publish
@@ -93,6 +95,7 @@ class Sensors(unittest.TestCase):
         self.assertFalse(normalize("opencanary", [CASES["opencanary"][1] | dict(logtype=4002, dst_port=22)],
                                    [22], NOW, [22])[1])
 
+    @patch.dict(os.environ, TSR_COLLECTED="1")
     def test_collector_to_reporter_uses_whitelisted_fields_and_an_independent_heartbeat(self):
         cfg = replace(BASE, sensor_ports={"cowrie": [22]}, auth_host="decoy", auth_ports=[22])
         self.write("plan.json", [plan(cfg)])
@@ -104,12 +107,12 @@ class Sensors(unittest.TestCase):
         data, dropped = build(self.root, NOW)
         self.assertEqual(dropped, 0)
         self.assertNotIn(b"discard", data)
-        publish(self.root, data)
+        publish(self.root, data, NOW)
         result = review(cfg, receive(cfg, NOW, self.root), NOW)
         self.assertFalse(result.auth_ready)
         self.assertEqual([c.rank for c in result.candidates], [2])
         self.write("cowrie.jsonl", [])
-        publish(self.root, build(self.root, NOW)[0])
+        publish(self.root, build(self.root, NOW)[0], NOW)
         self.assertFalse(review(cfg, receive(cfg, NOW, self.root), NOW).candidates)
 
     def test_kit_excludes_addresses_credentials_and_remote_endpoints(self):

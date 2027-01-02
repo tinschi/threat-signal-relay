@@ -1,26 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Read only explicitly configured streams. Never trust a label inside log text."""
+import os
+import time
 from urllib.parse import urlencode
-from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
+from urllib.request import Request
 
 from .config import INPUT, decode, require
+from .fileio import regular
 from .policy import SECOND, WINDOW, WAN_GAP
+from .transport import NoRedirect, request
 
 MAX_RECORDS = 50_000
 MAX_BODY_BYTES = 32 * 1024 * 1024
 MAX_FILE_BYTES = 64 * 1024 * 1024
-
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-def request(req, limit, timeout=20):
-    with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=timeout) as resp:
-        body = resp.read(limit + 1)
-        require(resp.status == 200 and len(body) <= limit)
-        return body
 
 
 def matches(labels, wanted):
@@ -35,12 +27,22 @@ class FeedError(ValueError):
         self.feeds = tuple(feeds)
 
 
-def file_rows(directory):
-    with (directory / "events.jsonl").open("rb") as source:
-        if source.seek(0, 2) > MAX_FILE_BYTES:
+def file_rows(directory, now=None):
+    with regular(directory / "events.jsonl") as source:
+        size = os.fstat(source.fileno()).st_size
+        if size > MAX_FILE_BYTES:
             raise FeedError("The input exceeds 64 MiB. Rotate events.jsonl to a rolling 33-minute snapshot.")
-        source.seek(0)
-        for index, raw in enumerate(source, 1):
+        if os.environ.get("TSR_COLLECTED") == "1":
+            header = decode(source.readline(257))
+            generated = header.get("generated") if isinstance(header, dict) else None
+            now = time.time_ns() if now is None else now
+            if (type(generated) is not int or not 0 <= now - generated <= 90 * SECOND
+                    or header.get("bytes") != size - source.tell()):
+                raise FeedError("No fresh collector snapshot. Check the collector logs, clock and shared volume.")
+        index = 0
+        while source.tell() < size:
+            index += 1
+            raw = source.readline(32769)
             if len(raw) > 32768 or not raw.endswith(b"\n"):
                 raise FeedError(f"Line {index} exceeds 32 KiB or lacks a final newline. Publish complete lines atomically.")
             try:
@@ -50,6 +52,7 @@ def file_rows(directory):
             except (TypeError, KeyError, ValueError, RecursionError):
                 raise FeedError(f"Line {index} needs a JSON object with labels, an integer time_ns and a string line.") from None
             yield labels, stamp, body
+        require(source.tell() == size and os.fstat(source.fileno()).st_size == size)
 
 
 def loki_page(url, selector, start, end, get, limit=500, direction="forward"):
@@ -107,7 +110,7 @@ def receive(cfg, now, directory=INPUT, get=request, observe=None, *, records=Non
         if records is None and cfg.source == "folder":
             from .folder import feed
             records = feed(cfg, now)
-        source = file_rows(directory) if records is None else records
+        source = file_rows(directory, now) if records is None else records
         for labels, stamp, line in source:
             if observe:
                 observe(labels, stamp, line)

@@ -6,6 +6,7 @@ import csv
 from getpass import GetPassWarning, getpass
 import hashlib
 import ipaddress
+import io
 import os
 from pathlib import Path
 import re
@@ -17,6 +18,7 @@ from urllib.parse import urlencode
 from urllib.request import Request
 
 from .config import decode, ip, require
+from .fileio import regular
 from .inputs import request
 
 ROOT = Path(os.environ.get("TSR_INTEL", "local/intel"))
@@ -100,7 +102,7 @@ def import_asn(db, source):
             if not path.is_file():
                 continue
             before = count
-            with path.open(encoding="utf-8-sig", newline="") as file:
+            with io.TextIOWrapper(regular(path), encoding="utf-8-sig", newline="") as file:
                 for row in csv.DictReader(file):
                     network = ipaddress.ip_network(row["network"])
                     asn = int(row["autonomous_system_number"])

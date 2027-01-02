@@ -4,13 +4,12 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
-import stat
-import tempfile
 import time
 from types import SimpleNamespace
 
 from .collector import health_marker, merge_pulses
 from .config import SENSORS, decode, require
+from .fileio import invalidate, regular, write_snapshot
 from .firewalls import filterlog_header
 from .inputs import FeedError, MAX_FILE_BYTES
 from .native import decode_record, label
@@ -50,14 +49,8 @@ class Invalid(Exception):
 
 
 def lines(path):
-    if not stat.S_ISREG(path.lstat().st_mode):
-        raise Invalid("access")
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-                 | getattr(os, "O_BINARY", 0))
-    with os.fdopen(fd, "rb") as source:
+    with regular(path) as source:
         info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode):
-            raise Invalid("access")
         if info.st_size > MAX_FILE_BYTES:
             raise Invalid("limit")
         left = info.st_size
@@ -160,16 +153,7 @@ def snapshot(root, now):
 
 
 def publish(dest, data):
-    temp = tempfile.NamedTemporaryFile(dir=dest, delete=False)
-    path = Path(temp.name)
-    try:
-        with temp as file:
-            file.write(data)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(path, dest / NAME)
-    finally:
-        path.unlink(missing_ok=True)
+    write_snapshot(dest / NAME, data)
 
 
 def header(file, now):
@@ -188,7 +172,7 @@ def header(file, now):
 
 def inspect(now):
     try:
-        with (ROOT / NAME).open("rb") as file:
+        with regular(ROOT / NAME) as file:
             meta = header(file, now)
         return dict(age=(now - meta["generated"]) // SECOND,
                     interfaces=[x for x in meta["interfaces"] if label(x)],
@@ -212,7 +196,7 @@ def feed(cfg, now):
     labels = cfg.streams()
     required, native = selected(cfg)
     try:
-        stream = (ROOT / NAME).open("rb")
+        stream = regular(ROOT / NAME)
     except OSError:
         raise FeedError(MISSING) from None
     with stream:
@@ -228,7 +212,7 @@ def feed(cfg, now):
         if issues:
             raise FeedError(" ".join(issues.values()) + " Check the selected files in the WAN log folder.", feeds=issues)
         marker, pulses, seen = None, {}, Counter()
-        for raw in stream:
+        for raw in iter(lambda: stream.readline(32769), b""):
             require(len(raw) <= 32768 and raw.endswith(b"\n"))
             kind, at, row = decode(raw)
             require(kind in files and type(at) is int)
@@ -256,7 +240,7 @@ def feed(cfg, now):
                     continue
             yield labels[kind], at, row if isinstance(row, str) else json.dumps(row, separators=(",", ":"))
         require(all(seen[key] == info["records"] for key, info in files.items()))
-        if "auth" in labels:
+        if "auth" in labels and (pulses or "auth" not in required):
             marker = merge_pulses(marker, now, native or "marker" in files, pulses)
             if marker and marker["ts"] <= now:
                 yield labels["auth"], marker["ts"], json.dumps(marker)
@@ -273,7 +257,7 @@ def main():
             publish(ROOT, data)
             message = "Source reader running. Use Inspect source to review file status."
         except Exception:
-            publish(ROOT, b"{}\n")
+            invalidate(ROOT / NAME)
             message = "Source snapshot unavailable. Check storage permissions and file sizes."
         if message != previous:
             print(message, flush=True)

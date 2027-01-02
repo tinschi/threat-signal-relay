@@ -92,8 +92,9 @@ Choose the option that fits your source.
 
 - If you already have a service-aware relay, keep its v1 heartbeats with
   the sanitized failures in `auth.jsonl`. This works without a separate
-  marker for a fully sanitized feed. A negative heartbeat takes precedence
-  over a positive one at the same timestamp.
+  marker for a fully sanitized feed. A negative heartbeat keeps weak findings
+  on hold for five minutes even if a newer positive heartbeat arrives.
+  In a mixed deployment the sanitized feed needs its own fresh heartbeat.
 - With native Cowrie events, the private collector kit includes
   `cowrie-health.py` when login correlation is enabled. Run the helper on
   the systemd host that runs Cowrie. Specify the actual log and an existing
@@ -118,6 +119,17 @@ relay is used, it must withhold readiness during loss or backlog. For
 T-Pot or multiple sources use a supervisor covering **all** selected feeds.
 If both heartbeat sources are present, an unhealthy one prevents readiness.
 A heartbeat expires after 150 seconds.
+
+## Snapshot handoff
+
+Rebuild the reporter and collector together when upgrading to 0.19.
+The collector override enables `TSR_COLLECTED=1` on the reporter, which
+requires an internal generation timestamp and byte count. Snapshots expire
+after 90 seconds, even if a failed write also prevents invalidation. The
+collector tries to invalidate or remove its output on failure and retries
+every 30 seconds. The separate log folder reader also expires snapshots
+after 90 seconds. Direct, operator-supplied `events.jsonl` files keep their
+existing format and require no extra header.
 
 ## Trust boundaries and compatibility
 

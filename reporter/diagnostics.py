@@ -113,7 +113,7 @@ def inventory(source, url, apps, now, directory=INPUT, get=None):
             counts[key] += 1
 
     if source == "files":
-        for row in file_rows(directory):
+        for row in file_rows(directory, now):
             observe(*row)
     else:
         get = get or bounded_reader()

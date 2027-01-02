@@ -15,7 +15,7 @@ from test_reporter import BASE, SRC, DST, T, SECOND, packet
 
 
 class ConsoleAccess(unittest.TestCase):
-    def request(self, path, *hosts, origin=None):
+    def request(self, path, *hosts, origin=None, peer="127.0.0.1"):
         method = "POST" if origin else "GET"
         lines = [f"{method} {path} HTTP/1.1", *("Host: " + h for h in hosts)]
         if origin:
@@ -26,7 +26,7 @@ class ConsoleAccess(unittest.TestCase):
         connection.makefile.return_value = BytesIO(wire.encode("ascii"))
         output = BytesIO()
         connection.sendall.side_effect = output.write
-        server.Handler(connection, ("127.0.0.1", 1), Mock())
+        server.Handler(connection, (peer, 1), Mock())
         return int(output.getvalue().split()[1])
 
     def test_local_host_required_on_all_reads(self):
@@ -40,6 +40,19 @@ class ConsoleAccess(unittest.TestCase):
                     self.assertEqual(self.request(path, *hosts), 403)
             for host in ("127.0.0.1:8787", "localhost", "LOCALHOST:4567", "[::1]:8787"):
                 self.assertEqual(self.request(path, host), 200)
+
+    def test_console_checks_the_actual_peer_on_reads_and_writes(self):
+        for path in ("/", "/metrics", "/status.json", "/health"):
+            self.assertEqual(self.request(path, "localhost", peer="192.0.2.2"), 403)
+        with patch.object(server.wizard, "handle") as handle:
+            self.assertEqual(self.request("/setup/api", "localhost", peer="192.0.2.2", origin="http://localhost"), 403)
+            handle.assert_not_called()
+        routes = "Iface Destination Gateway Flags\neth0 00000000 010200C0 0003\n"
+        with patch.dict("os.environ", TSR_BIND="all", TSR_CONSOLE_PEERS="192.0.2.3"), \
+                patch.object(Path, "read_text", return_value=routes), patch.object(server.sys, "byteorder", "little"):
+            self.assertEqual(server.console_peers(), {"127.0.0.1", "::1", "192.0.2.1", "192.0.2.3"})
+        with patch.dict("os.environ", TSR_BIND="all", TSR_CONSOLE_PEERS="192.0.2.0/24"), self.assertRaises(ValueError):
+            server.console_peers()
 
     def test_monitoring_only_cannot_access_setup_guide_or_helpers(self):
         with patch.object(server, "perimeter", server.Perimeter("inside", "lan")):

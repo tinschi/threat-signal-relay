@@ -6,9 +6,9 @@ import math
 import os
 from pathlib import Path
 import re
-import stat
 
 from .config import decode, require
+from .fileio import regular
 
 ROOT = Path(os.environ.get("TSR_MONITOR", "local/monitor"))
 MAX_BYTES = 2 * 1024 * 1024
@@ -25,12 +25,8 @@ PROM = re.compile(r'(haproxy_frontend_[a-z_]+)(?:\{[^\r\n]*\})?\s+(\S+)(?:\s+[0-
 
 def tail(path):
     """Bound disk work as well as output. Refuse symlinks, pipes and non-regular files."""
-    require(stat.S_ISREG(path.lstat().st_mode))
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-                 | getattr(os, "O_BINARY", 0))
-    with os.fdopen(fd, "rb") as source:
+    with regular(path) as source:
         info = os.fstat(source.fileno())
-        require(stat.S_ISREG(info.st_mode))
         start = max(0, info.st_size - MAX_BYTES)
         source.seek(start)
         data = source.read(MAX_BYTES)

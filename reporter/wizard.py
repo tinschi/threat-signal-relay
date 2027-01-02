@@ -12,6 +12,7 @@ import time
 from . import folder, setup
 from .config import LABEL, PROVIDERS, SENSORS, Settings, decode, ip, load
 from .diagnostics import APPLICATIONS, diagnose, failure, inventory
+from .fileio import read_small
 from .kit import kit
 from .perimeters import Perimeter
 from .simulation import simulate
@@ -34,7 +35,7 @@ def authorize(code):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{32}", code):
         raise invalid
     try:
-        ticket = decode((setup.STATE / setup.ACCESS).read_text(encoding="utf-8"))
+        ticket = decode(read_small(setup.STATE / setup.ACCESS, 8192))
     except FileNotFoundError:
         raise invalid from None
     if not hmac.compare_digest(ticket["digest"], hashlib.sha256(code.encode()).hexdigest()):

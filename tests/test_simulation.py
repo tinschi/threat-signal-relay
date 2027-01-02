@@ -12,7 +12,7 @@ from test_reporter import AUTH, BASE, LIVE
 
 class Examples(unittest.TestCase):
     def setUp(self):
-        for target in ("reporter.inputs.file_rows", "reporter.inputs.build_opener", "reporter.server.request",
+        for target in ("reporter.inputs.file_rows", "reporter.transport.subprocess.run", "reporter.server.request",
                        "reporter.setup.credentials", "reporter.server.credentials", "socket.socket.connect"):
             guard = self.enterContext(patch(target, side_effect=AssertionError))
             self.addCleanup(guard.assert_not_called)
