@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import re
 
-from .config import decode, require
+from .config import SENSORS, decode, require
 from .fileio import regular
 
 ROOT = Path(os.environ.get("TSR_MONITOR", "local/monitor"))
@@ -138,11 +138,27 @@ def collect(now, root=ROOT, known=()):
     return dict(checked=now, sources=sources)
 
 
+FEEDS = ("input", "wan", "packet", "flow", "alert", "auth", *("sensor_" + name for name in SENSORS))
+HEALTH = {"unavailable": 0, "stale": 1, "quiet": 2, "current": 3}
+
+
+def health(status, snapshot):
+    """Combine fixed source names while keeping detailed snapshot reasons separately."""
+    states = {k: v for k, v in status.get("source_health", {}).items() if k in FEEDS and v in HEALTH}
+    for key, item in snapshot.get("sources", {}).items():
+        if key in FILES:
+            state = item["state"]
+            states[key] = state if state in HEALTH else "unavailable"
+    return states
+
+
 def metrics(status, snapshot):
     """Only numeric gauges with fixed names. No user labels or raw lines."""
     result = {"worker_running": int(status.get("state") == "running"),
               "monitor_only": int(status.get("state") == "monitor"),
               "monitor_timestamp_seconds": snapshot.get("checked", 0)}
+    for key, state in health(status, snapshot).items():
+        result["feed_" + key + "_health"] = HEALTH[state]
     for key in ("wan_ready", "auth_ready", "abuse_ready", "dshield_ready", "confirmed", "transported",
                 "queued", "uncertain", "failed", "abuse_paused", "dshield_paused", "future_rows"):
         if key in status:

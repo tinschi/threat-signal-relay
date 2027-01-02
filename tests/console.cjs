@@ -84,13 +84,16 @@ async function run() {
     assert.match(await page.locator('#examples').innerText(), /18, 22/);
     assert.match(await page.locator('#abuse-note').innerText(), /2 distinct destination ports/);
     await page.evaluate(() => draw({ state: 'running', abuseipdb: 'preview', dshield: 'preview', zone: 'wan',
-      profile: 'uplink-a', wan_ready: true, zeek: true, rows: {flow: 4, auth: 0}, ages: {flow: 90}, future_rows: 2,
+      profile: 'uplink-a', wan_ready: true, zeek: true, rows: {flow: 4, auth: 1, alert: 0}, ages: {flow: 90}, future_rows: 2,
+      source_health: {flow: 'current', auth: 'stale', alert: 'quiet', dnsbl: 'unavailable'},
       auth_enabled: true, auth_ready: false, delivery: {dshield: {time: new Date().toISOString(), state: 'retry', code: 429}},
       monitoring: {sources: {loss: {state: 'current', age: 55, values: {peak_loss_pct: 0.125, records: 2}},
         dns: {state: 'current', age: 80, values: {nxdomain: 2, records: 53}}, dnsbl: {state: 'missing'},
         haproxy: {state: 'current', age: 10, values: {sessions: 34, requests: 542}}}} }));
     await page.click('#health summary');
     const health = await page.innerText('#health-list');
+    for (const state of ['Ready', 'Quiet', 'Stale', 'Unavailable']) assert.ok(health.includes(state), state);
+    assert.equal(health.split('pfBlockerNG DNSBL').length, 2);
     for (const word of ['Loss detected', 'heartbeat', 'HTTP 429', '2 NXDOMAIN', '34 current sessions', 'Missing file', 'Ahead']) {
       assert.ok(health.includes(word), word);
     }

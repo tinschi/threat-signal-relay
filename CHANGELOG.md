@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.22 — 2027-01-02
+
+- Show per-source health in the console, status JSON and Prometheus metrics. Distinguish quiet inputs from expired heartbeats, stale snapshots and read failures.
+
 ## 0.21 — 2027-01-02
 
 - Troubleshoot the last poll from the reporter console or Docker with stable codes, local next steps and a support JSON report.

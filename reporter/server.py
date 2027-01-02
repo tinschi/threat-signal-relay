@@ -17,7 +17,7 @@ from .delivery import check_queue, delivery_status, ledger, process, totals, utc
 from .diagnostics import failure
 from .inputs import FeedError, receive, request
 from .perimeters import Perimeter
-from .policy import review, SECOND
+from .policy import review, SECOND, HEARTBEAT, WAN_GAP, WINDOW
 from .setup import credentials
 from .simulation import simulate
 from .wizard import Problem, Wizard
@@ -47,16 +47,42 @@ def example():
     return json.dumps(simulate()).encode()
 
 
+def source_health(latest_times, result, now):
+    """Observe the completed poll without changing any reporting decision."""
+    states = {}
+    for key, latest in latest_times.items():
+        if key == "auth":
+            if result.last_heartbeat is not None and now - result.last_heartbeat > HEARTBEAT:
+                states[key] = "stale"
+            elif not result.auth_ready:
+                states[key] = "unavailable"
+            else:
+                states[key] = "current" if result.login_count else "quiet"
+        elif key == "wan":
+            if latest is not None and now - latest > WAN_GAP:
+                states[key] = "stale"
+            else:
+                states[key] = "current" if result.fresh else "unavailable"
+        elif latest is None:
+            states[key] = "quiet"
+        else:
+            window = 900 * SECOND if key == "packet" else WINDOW
+            states[key] = "stale" if now - latest > window else "current"
+    return states
+
+
 def evaluate(db, cfg, now, since, streams, keys, send=request, *, clock=None):
     result = review(cfg, streams, now, since)
     abuse, packets = process(db, cfg, result, now, keys, send, clock=clock)
+    latest = {k: max((at for at, _ in v), default=None) for k, v in streams.items()}
     return dict(state="running", abuseipdb=cfg.abuseipdb, dshield=cfg.dshield, source=cfg.source,
                 wan_ready=result.fresh, dynamic=not cfg.wan_addresses, zeek=bool(cfg.zeek_host), scan_ports=cfg.scan_ports,
                 auth_enabled=bool(cfg.auth_host), auth_ready=result.auth_ready,
                 abuse_ready=len(abuse), dshield_ready=packets,
                 abuse_paused=paused(db, "abuseipdb", now), dshield_paused=paused(db, "dshield", now),
                 rows={k: len(v) for k, v in streams.items()}, reasons=dict(result.reasons),
-                ages={k: (now - max(at for at, _ in v)) // SECOND for k, v in streams.items() if v},
+                source_health=source_health(latest, result, now),
+                ages={k: (now - at) // SECOND for k, at in latest.items() if at is not None},
                 delivery=delivery_status(db, now),
                 examples=[dict(kind=c.kind, categories=list(c.categories), hits=c.hits, time=utc(c.last))
                           for c in abuse[:5]])
@@ -85,7 +111,7 @@ def read_window(cfg, now, deadline, observations=None):
     except Exception as error:
         if time.monotonic() >= deadline:
             raise FeedError(SLOW_INPUT) from None
-        raise FeedError(failure(error, cfg.source)) from None
+        raise FeedError(failure(error, cfg.source), feeds=getattr(error, "feeds", ())) from None
 
 
 def monitor():
@@ -151,6 +177,8 @@ def poll():
         except Exception as error:
             previous = None
             snapshot = {"state": "paused", "reason": str(error) if isinstance(error, FeedError) else reason}
+            if isinstance(error, FeedError):
+                snapshot["source_health"] = dict.fromkeys(error.feeds or ("input",), "unavailable")
             if db is not None:
                 db.close()
                 db = None
@@ -258,7 +286,9 @@ class Handler(BaseHTTPRequestHandler):
             mime = "text/plain; version=0.0.4"
         elif path in ("/status.json", "/health"):
             current = status
-            value = dict(current, monitoring=monitoring, zone=perimeter.zone, diagnostics=doctor.report(current),
+            observed = monitoring
+            value = dict(current, monitoring=observed, source_health=telemetry.health(current, observed),
+                         zone=perimeter.zone, diagnostics=doctor.report(current),
                          profile=perimeter.name) if path == "/status.json" else {"state": current["state"]}
             response = json.dumps(value).encode()
             mime = "application/json"

@@ -16,6 +16,23 @@ flags waiting WAN snapshots, missing authentication heartbeats, and local
 file timestamps over five seconds ahead. Loki range queries end at the poll
 time and cannot reveal records beyond that time.
 
+Read `source_health` in `/status.json` or graph `tsr_feed_<source>_health`
+from `/metrics`, for example `tsr_feed_dnsbl_health`.
+
+| Console | JSON | Gauge | Meaning |
+| --- | --- | --- | --- |
+| Ready | `current` | 3 | Recent input was received. Reporting eligibility is checked separately. |
+| Quiet | `quiet` | 2 | The read succeeded with no matching events, or only healthy login heartbeats. |
+| Stale | `stale` | 1 | The latest available record, heartbeat or snapshot exceeded its freshness window. |
+| Unavailable | `unavailable` | 0 | A read failed, required readiness is missing or a snapshot is unreliable. Check the console detail. |
+
+Login heartbeats expire after 150 seconds and WAN snapshots after 180 seconds.
+New login events cannot refresh a heartbeat. For event-only feeds the reporter
+checks the available window (15 minutes for blocks, 30 minutes for other events).
+An empty window cannot distinguish an idle network from a stopped upstream sender.
+A shared read failure appears as `input`. Feeds that could not be assessed are
+omitted. Optional monitor files appear after first detection.
+
 Each destination shows the latest delivery outcome within 24 hours when
 available. HTTP 401 and 403 warrant an account check. HTTP 429 indicates a
 rate limit. A rejected DShield batch can be queued again. An uncertain

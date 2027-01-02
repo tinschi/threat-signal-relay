@@ -28,12 +28,19 @@ function drawHealth(s, monitor) {
     sensor_opencanary: 'OpenCanary', sensor_cowrie: 'Cowrie', sensor_conpot: 'Conpot', sensor_heralding: 'Heralding',
     sensor_dionaea: 'Dionaea', sensor_tpot: 'T-Pot', dns: 'Zeek DNS', tls: 'Zeek TLS', notices: 'Zeek notices',
     weird: 'Zeek anomalies', loss: 'Zeek capture loss', ip_blocks: 'pfBlockerNG IP', dnsbl: 'pfBlockerNG DNSBL', haproxy: 'HAProxy' };
-  for (const [key, total] of Object.entries(s.rows || {})) {
-    const waited = key === 'auth' && !s.auth_ready || key === 'wan' && !s.wan_ready;
+  const states = { current: 'Ready', quiet: 'Quiet', stale: 'Stale', unavailable: 'Unavailable' };
+  for (const key of new Set([...Object.keys(s.rows || {}), ...Object.keys(s.source_health || {})])) {
+    if (data.sources?.[key]) continue;
+    const total = s.rows?.[key];
+    const state = s.source_health?.[key] || (total ? 'current' : 'quiet');
+    const problem = state === 'unavailable' || state === 'stale';
     const detail = count(total) + ' records' + (s.ages?.[key] !== undefined ? ' · Last event ' + age(s.ages[key]) : '');
-    add(names[key], waited ? 'Waiting' : total ? 'Received' : 'Quiet',
-      waited ? (key === 'auth' ? 'Check the ready heartbeat within 150 seconds.' : 'Verify snapshots and ownership.') :
-        total ? detail : 'No matches. Check the feed labels or wait for traffic.', waited ? 'alert' : total ? '' : 'quiet');
+    let message = total ? detail : 'No matches. Check the feed labels or wait for traffic.';
+    if (state === 'quiet' && key === 'auth') message = 'Heartbeat OK. No failed logins in the current window.';
+    if (problem && key === 'auth') message = 'Check the ready heartbeat within 150 seconds and the warm-up period.';
+    if (problem && key === 'wan') message = 'Check WAN ownership and snapshots within 180 seconds.';
+    if (total === undefined) message = s.reason || 'Check the input and read permissions.';
+    add(names[key] || 'Shared input', states[state], message, problem ? 'alert' : state === 'quiet' ? 'quiet' : '');
   }
   if (s.future_rows) add('Input clock', 'Ahead', count(s.future_rows) + ' timestamps over 5s ahead. Check clock synchronization.', 'alert');
   for (const [key, item] of Object.entries(s.delivery || {})) {
@@ -45,8 +52,8 @@ function drawHealth(s, monitor) {
   }
   const metrics = { records: 'records', nxdomain: 'NXDOMAIN', established: 'established', peak_loss_pct: '% peak loss',
     groups: 'groups', ipv6: 'IPv6', sessions: 'current sessions', requests: 'lifetime requests' };
-  const statuses = { clock: 'Check clock', stale: 'Stale', partial: 'Partial snapshot', quiet: 'Quiet',
-    missing: 'Missing file', unavailable: 'Unreadable', current: 'Current' };
+  const statuses = { ...states, clock: 'Unavailable · Check clock', partial: 'Unavailable · Partial snapshot',
+    missing: 'Unavailable · Missing file' };
   for (const [key, item] of Object.entries(data.sources || {})) {
     const values = item.values || {};
     const parts = Object.entries(values).filter(([k]) => k !== 'records' || key !== 'haproxy')

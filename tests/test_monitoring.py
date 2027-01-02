@@ -20,7 +20,7 @@ from reporter.kit import kit
 from reporter.perimeters import Perimeter
 from reporter.providers import DESTINATIONS
 from reporter.wizard import Problem
-from test_reporter import BASE, DAY, DST, KEYS, LIVE, SRC, T, SECOND, evidence, packet
+from test_reporter import AUTH, BASE, DAY, DST, KEYS, LIVE, SRC, T, SECOND, evidence, failed, packet, pulse
 
 NOW = T // SECOND
 
@@ -33,6 +33,30 @@ class Snapshots(unittest.TestCase):
         path = self.root / name
         path.write_text("".join((s if isinstance(s, str) else json.dumps(s)) + "\n" for s in lines), encoding="utf-8")
         os.utime(path, (modified, modified))
+
+    def test_health_distinguishes_silence_from_expired_or_negative_heartbeat(self):
+        db = ledger(":memory:")
+        self.addCleanup(db.close)
+        now = T + 151 * SECOND
+        streams = dict(auth=[pulse(T)], alert=[], packet=[packet(now)], flow=[], sensor_cowrie=[])
+        def check(*records):
+            streams["auth"] = records
+            return server.evaluate(db, AUTH, now, 0, streams, {})["source_health"]
+
+        self.assertEqual(check(pulse(T), failed(150)), dict(auth="stale", alert="quiet", packet="current",
+                                                             flow="quiet", sensor_cowrie="quiet"))
+        self.assertEqual(check(pulse(now))["auth"], "quiet")
+        self.assertEqual(check(pulse(now), failed(150))["auth"], "current")
+        self.assertEqual(check(pulse(now, False))["auth"], "unavailable")
+        self.assertEqual(check()["auth"], "unavailable")
+
+    def test_health_metrics_include_only_known_feeds(self):
+        status = dict(source_health=dict(flow="current", auth="quiet", private="current"))
+        snapshot = dict(sources=dict(dnsbl=dict(state="stale"), dns=dict(state="missing")))
+        metrics = telemetry.metrics(status, snapshot).decode()
+        for key, value in (("flow", 3), ("auth", 2), ("dnsbl", 1), ("dns", 0)):
+            self.assertIn(f"tsr_feed_{key}_health {value}\n", metrics)
+        self.assertNotIn("private", metrics)
 
     def test_only_aggregates_leave_the_reader(self):
         self.write("dns.log", dict(ts=NOW, query="private.invalid", rcode_name="NXDOMAIN"))

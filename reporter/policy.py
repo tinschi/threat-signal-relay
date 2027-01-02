@@ -61,6 +61,8 @@ class Review:
     fresh: bool
     auth_ready: bool
     wan: "Wan"
+    last_heartbeat: int | None = None
+    login_count: int = 0
 
 
 def targets(line):
@@ -412,4 +414,5 @@ def review(cfg, streams, now, since=0, checks=None, trace=None):
             reasons[hold] += 1
         if trace is not None:
             trace.append((c, hold))
-    return Review(sorted(ready, key=lambda c: (-c.rank, c.first, c.src)), packets, reasons, wan.own, wan.fresh, fresh_auth, wan)
+    return Review(sorted(ready, key=lambda c: (-c.rank, c.first, c.src)), packets, reasons, wan.own, wan.fresh, fresh_auth, wan,
+                  max(pulses, default=None), len(auth))
